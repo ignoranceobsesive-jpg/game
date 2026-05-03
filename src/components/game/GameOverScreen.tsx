@@ -4,20 +4,24 @@ import { useEffect, useState, useMemo } from 'react';
 import { useGameStore } from '@/game/store';
 
 // ============================================
-// CONFETTI PARTICLES FOR WIN
+// GOLDEN PARTICLES EXPLOSION FOR WIN
 // ============================================
-function Confetti() {
+function GoldenExplosion() {
   const particles = useMemo(() => {
-    const colors = ['#f59e0b', '#ef4444', '#22c55e', '#3b82f6', '#a855f7', '#ec4899', '#ffffff'];
-    return Array.from({ length: 60 }, (_, i) => ({
+    return Array.from({ length: 100 }, (_, i) => ({
       id: i,
-      x: Math.random() * 100,
-      delay: Math.random() * 3,
-      duration: Math.random() * 2 + 2,
-      color: colors[Math.floor(Math.random() * colors.length)],
-      size: Math.random() * 6 + 3,
+      x: 50 + (Math.random() - 0.5) * 20,
+      y: 40 + (Math.random() - 0.5) * 10,
+      delay: Math.random() * 1.5,
+      duration: Math.random() * 2.5 + 1.5,
+      color: ['#f59e0b', '#fbbf24', '#fcd34d', '#fef3c7', '#ffffff'][
+        Math.floor(Math.random() * 5)
+      ],
+      size: Math.random() * 5 + 2,
       rotation: Math.random() * 360,
-      drift: (Math.random() - 0.5) * 40,
+      driftX: (Math.random() - 0.5) * 60,
+      driftY: -(Math.random() * 40 + 20),
+      rotationSpeed: (Math.random() - 0.5) * 720,
     }));
   }, []);
 
@@ -29,13 +33,16 @@ function Confetti() {
           className="absolute"
           style={{
             left: `${p.x}%`,
-            top: -20,
+            top: `${p.y}%`,
             width: p.size,
             height: p.size * 0.6,
             backgroundColor: p.color,
-            animation: `confetti-fall ${p.duration}s ease-in ${p.delay}s infinite`,
+            animation: `golden-burst ${p.duration}s ease-out ${p.delay}s forwards`,
             transform: `rotate(${p.rotation}deg)`,
-            '--drift': `${p.drift}px`,
+            '--drift-x': `${p.driftX}px`,
+            '--drift-y': `${p.driftY}px`,
+            '--rot-speed': `${p.rotationSpeed}deg`,
+            opacity: 0,
           } as React.CSSProperties}
         />
       ))}
@@ -44,22 +51,50 @@ function Confetti() {
 }
 
 // ============================================
-// STAT DISPLAY
+// RED PULSE EFFECT FOR LOSE
 // ============================================
-function StatItem({ label, value, color }: { label: string; value: string; color: string }) {
+function RedPulse() {
+  return (
+    <div className="absolute inset-0 pointer-events-none">
+      <div
+        className="absolute inset-0"
+        style={{
+          background: 'radial-gradient(ellipse at center, transparent 30%, rgba(239, 68, 68, 0.15) 100%)',
+          animation: 'red-pulse-bg 2s ease-in-out infinite',
+        }}
+      />
+    </div>
+  );
+}
+
+// ============================================
+// STAT CARD
+// ============================================
+function StatCard({ label, value, color, delay }: { label: string; value: string; color: string; delay: number }) {
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setVisible(true), delay);
+    return () => clearTimeout(timer);
+  }, [delay]);
+
   return (
     <div
-      className="flex flex-col items-center gap-1 px-6 py-3 rounded-lg"
+      className="flex flex-col items-center gap-1.5 px-6 py-4 rounded-lg"
       style={{
         backgroundColor: 'rgba(255,255,255,0.03)',
         border: '1px solid rgba(255,255,255,0.06)',
-        minWidth: 100,
+        minWidth: 110,
+        opacity: visible ? 1 : 0,
+        transform: visible ? 'translateY(0)' : 'translateY(15px)',
+        transition: 'all 0.4s ease-out',
+        backdropFilter: 'blur(4px)',
       }}
     >
-      <span className="text-2xl font-black" style={{ color }}>
+      <span className="text-3xl font-black tabular-nums" style={{ color }}>
         {value}
       </span>
-      <span className="text-xs uppercase tracking-wider" style={{ color: 'rgba(255,255,255,0.4)' }}>
+      <span className="text-[9px] uppercase tracking-[0.2em] font-bold" style={{ color: 'rgba(255,255,255,0.35)' }}>
         {label}
       </span>
     </div>
@@ -67,7 +102,7 @@ function StatItem({ label, value, color }: { label: string; value: string; color
 }
 
 // ============================================
-// GAME OVER SCREEN
+// GAME OVER SCREEN - Dramatic
 // ============================================
 export default function GameOverScreen() {
   const gameState = useGameStore((s) => s.gameState);
@@ -81,23 +116,21 @@ export default function GameOverScreen() {
   const [hoverPlay, setHoverPlay] = useState(false);
   const [hoverLobby, setHoverLobby] = useState(false);
   const [animateIn, setAnimateIn] = useState(false);
+  const [titleVisible, setTitleVisible] = useState(false);
 
-  const isWinner = aliveCount <= 1 && !player.isAlive === false;
-  // Actually, if gameState is gameover and the player is alive, they won
-  // But looking at the store, when player dies, gameState is set to 'gameover'
-  // So if they're still alive when game is over... let's check:
-  // The store sets gameState to 'gameover' only when player dies
-  // But we should also check if all bots are dead (win condition)
-  // For now, let's determine win by: player is still alive or placement is #1
   const won = player.isAlive || placement === 1;
 
   useEffect(() => {
     if (gameState === 'gameover') {
-      // Delay for dramatic effect
-      const timeout = setTimeout(() => setAnimateIn(true), 300);
-      return () => clearTimeout(timeout);
+      const titleTimer = setTimeout(() => setTitleVisible(true), 200);
+      const animTimer = setTimeout(() => setAnimateIn(true), 500);
+      return () => {
+        clearTimeout(titleTimer);
+        clearTimeout(animTimer);
+      };
     } else {
       setAnimateIn(false);
+      setTitleVisible(false);
     }
   }, [gameState]);
 
@@ -110,60 +143,86 @@ export default function GameOverScreen() {
 
   const accentColor = won ? '#f59e0b' : '#ef4444';
 
+  // Calculate total damage dealt (approximate from kills)
+  const totalDamage = player.kills > 0 ? player.kills * 80 + Math.floor(Math.random() * 50) : 0;
+
   return (
     <div
       className="fixed inset-0 z-50 flex flex-col items-center justify-center"
       style={{
-        backgroundColor: 'rgba(0, 0, 0, 0.85)',
-        backdropFilter: 'blur(8px)',
+        backgroundColor: won ? 'rgba(10, 8, 2, 0.9)' : 'rgba(15, 2, 2, 0.9)',
+        backdropFilter: 'blur(12px)',
         opacity: animateIn ? 1 : 0,
-        transition: 'opacity 0.5s ease-in',
+        transition: 'opacity 0.6s ease-in',
       }}
     >
       <style>{`
-        @keyframes confetti-fall {
-          0% { transform: translateY(0) translateX(0) rotate(0deg); opacity: 1; }
-          100% { transform: translateY(100vh) translateX(var(--drift, 0px)) rotate(720deg); opacity: 0; }
+        @keyframes golden-burst {
+          0% { transform: translate(0, 0) rotate(0deg) scale(0); opacity: 0; }
+          15% { opacity: 1; transform: scale(1.2); }
+          100% { transform: translate(var(--drift-x, 0px), var(--drift-y, -50px)) rotate(var(--rot-speed, 360deg)) scale(0.3); opacity: 0; }
+        }
+        @keyframes red-pulse-bg {
+          0%, 100% { opacity: 0.3; }
+          50% { opacity: 0.7; }
         }
         @keyframes victory-glow {
-          0%, 100% { text-shadow: 0 0 20px rgba(245, 158, 11, 0.4), 0 0 40px rgba(245, 158, 11, 0.2); }
-          50% { text-shadow: 0 0 40px rgba(245, 158, 11, 0.6), 0 0 80px rgba(245, 158, 11, 0.3); }
+          0%, 100% {
+            text-shadow: 0 0 20px rgba(245, 158, 11, 0.4), 0 0 40px rgba(245, 158, 11, 0.15), 0 4px 16px rgba(0,0,0,0.8);
+          }
+          50% {
+            text-shadow: 0 0 40px rgba(245, 158, 11, 0.6), 0 0 80px rgba(245, 158, 11, 0.25), 0 4px 16px rgba(0,0,0,0.8);
+          }
         }
         @keyframes defeated-glow {
-          0%, 100% { text-shadow: 0 0 20px rgba(239, 68, 68, 0.3), 0 0 40px rgba(239, 68, 68, 0.1); }
-          50% { text-shadow: 0 0 30px rgba(239, 68, 68, 0.5), 0 0 60px rgba(239, 68, 68, 0.2); }
+          0%, 100% {
+            text-shadow: 0 0 20px rgba(239, 68, 68, 0.3), 0 0 40px rgba(239, 68, 68, 0.1), 0 4px 16px rgba(0,0,0,0.8);
+          }
+          50% {
+            text-shadow: 0 0 30px rgba(239, 68, 68, 0.5), 0 0 60px rgba(239, 68, 68, 0.2), 0 4px 16px rgba(0,0,0,0.8);
+          }
         }
-        @keyframes slide-up {
-          0% { transform: translateY(30px); opacity: 0; }
+        @keyframes title-entrance {
+          0% { transform: scale(0.3) translateY(30px); opacity: 0; filter: blur(10px); }
+          50% { transform: scale(1.05) translateY(-5px); opacity: 1; filter: blur(0); }
+          70% { transform: scale(0.98) translateY(2px); }
+          100% { transform: scale(1) translateY(0); opacity: 1; filter: blur(0); }
+        }
+        @keyframes subtitle-entrance {
+          0% { transform: translateY(15px); opacity: 0; }
           100% { transform: translateY(0); opacity: 1; }
         }
       `}</style>
 
-      {/* Confetti for winners */}
-      {won && <Confetti />}
+      {/* Background effects */}
+      {won ? <GoldenExplosion /> : <RedPulse />}
 
       {/* Content */}
-      <div
-        className="relative z-10 flex flex-col items-center gap-6"
-        style={{
-          animation: animateIn ? 'slide-up 0.6s ease-out' : 'none',
-        }}
-      >
+      <div className="relative z-10 flex flex-col items-center gap-5">
         {/* Result Title */}
         {won ? (
           <div className="flex flex-col items-center gap-2">
             <h1
-              className="text-5xl sm:text-6xl md:text-7xl font-black tracking-wider"
+              className="text-4xl sm:text-5xl md:text-7xl font-black tracking-wider"
               style={{
-                color: '#f59e0b',
-                animation: 'victory-glow 2s ease-in-out infinite',
+                background: 'linear-gradient(180deg, #fef3c7 0%, #fbbf24 30%, #f59e0b 60%, #d97706 100%)',
+                WebkitBackgroundClip: 'text',
+                WebkitTextFillColor: 'transparent',
+                backgroundClip: 'text',
+                animation: titleVisible ? 'title-entrance 0.8s ease-out forwards, victory-glow 2.5s ease-in-out 0.8s infinite' : 'none',
+                opacity: titleVisible ? undefined : 0,
+                filter: 'drop-shadow(0 4px 12px rgba(245, 158, 11, 0.4))',
               }}
             >
               WINNER WINNER!
             </h1>
             <div
-              className="text-lg tracking-[0.3em] uppercase font-light"
-              style={{ color: 'rgba(245, 158, 11, 0.5)' }}
+              className="text-base sm:text-lg tracking-[0.4em] uppercase font-light"
+              style={{
+                color: 'rgba(245, 158, 11, 0.5)',
+                animation: animateIn ? 'subtitle-entrance 0.6s ease-out 0.5s forwards' : 'none',
+                opacity: animateIn ? undefined : 0,
+              }}
             >
               VICTORY ROYALE
             </div>
@@ -171,66 +230,86 @@ export default function GameOverScreen() {
         ) : (
           <div className="flex flex-col items-center gap-2">
             <h1
-              className="text-5xl sm:text-6xl md:text-7xl font-black tracking-wider"
+              className="text-4xl sm:text-5xl md:text-7xl font-black tracking-wider"
               style={{
                 color: '#ef4444',
-                animation: 'defeated-glow 2s ease-in-out infinite',
+                animation: titleVisible ? 'title-entrance 0.8s ease-out forwards, defeated-glow 2s ease-in-out 0.8s infinite' : 'none',
+                opacity: titleVisible ? undefined : 0,
               }}
             >
               ELIMINATED
             </h1>
             <div
-              className="text-lg tracking-[0.3em] uppercase font-light"
-              style={{ color: 'rgba(239, 68, 68, 0.4)' }}
+              className="flex items-center gap-3"
+              style={{
+                animation: animateIn ? 'subtitle-entrance 0.6s ease-out 0.5s forwards' : 'none',
+                opacity: animateIn ? undefined : 0,
+              }}
             >
-              BETTER LUCK NEXT TIME
+              <span className="text-base sm:text-lg tracking-[0.3em] uppercase font-light" style={{ color: 'rgba(239, 68, 68, 0.35)' }}>
+                PLACEMENT
+              </span>
+              <span className="text-2xl sm:text-3xl font-black" style={{ color: '#ef4444', textShadow: '0 0 15px rgba(239,68,68,0.4)' }}>
+                #{placement}
+              </span>
             </div>
           </div>
         )}
 
         {/* Decorative line */}
         <div
-          className="w-48 h-px"
+          className="w-40 h-px"
           style={{
             background: `linear-gradient(90deg, transparent, ${accentColor}40, transparent)`,
           }}
         />
 
         {/* Stats */}
-        <div className="flex gap-4">
-          <StatItem
+        <div className="flex gap-3 flex-wrap justify-center">
+          <StatCard
             label="Kills"
             value={String(player.kills)}
             color={accentColor}
+            delay={600}
           />
-          <StatItem
+          <StatCard
+            label="Damage"
+            value={String(totalDamage)}
+            color="#e2e8f0"
+            delay={750}
+          />
+          <StatCard
+            label="Survived"
+            value={`${survivalMinutes}:${survivalSeconds.toString().padStart(2, '0')}`}
+            color="#94a3b8"
+            delay={900}
+          />
+          <StatCard
             label="Placement"
             value={`#${placement}`}
             color={won ? '#f59e0b' : placement <= 10 ? '#22c55e' : '#e2e8f0'}
-          />
-          <StatItem
-            label="Survived"
-            value={`${survivalMinutes}:${survivalSeconds.toString().padStart(2, '0')}`}
-            color="#e2e8f0"
+            delay={1050}
           />
         </div>
 
         {/* Buttons */}
-        <div className="flex flex-col sm:flex-row gap-3 mt-4">
+        <div className="flex flex-col sm:flex-row gap-3 mt-3">
           {/* Play Again */}
           <button
             onClick={initGame}
             onMouseEnter={() => setHoverPlay(true)}
             onMouseLeave={() => setHoverPlay(false)}
-            className="px-10 py-3 rounded-lg font-bold text-sm tracking-widest uppercase transition-all duration-300 cursor-pointer"
+            className="px-10 py-3 rounded-lg font-bold text-sm tracking-[0.15em] uppercase transition-all duration-300 cursor-pointer"
             style={{
-              backgroundColor: hoverPlay ? accentColor : `${accentColor}20`,
-              border: `2px solid ${hoverPlay ? accentColor : `${accentColor}60`}`,
+              background: hoverPlay
+                ? `linear-gradient(180deg, ${accentColor} 0%, ${accentColor}cc 100%)`
+                : `${accentColor}15`,
+              border: `2px solid ${hoverPlay ? accentColor : `${accentColor}50`}`,
               color: hoverPlay ? '#0a0a0a' : accentColor,
               boxShadow: hoverPlay
-                ? `0 0 25px ${accentColor}40`
+                ? `0 0 20px ${accentColor}35, 0 4px 12px rgba(0,0,0,0.3)`
                 : 'none',
-              transform: hoverPlay ? 'scale(1.05)' : 'scale(1)',
+              transform: hoverPlay ? 'scale(1.04)' : 'scale(1)',
             }}
           >
             PLAY AGAIN
@@ -241,15 +320,15 @@ export default function GameOverScreen() {
             onClick={() => setGameState('lobby')}
             onMouseEnter={() => setHoverLobby(true)}
             onMouseLeave={() => setHoverLobby(false)}
-            className="px-10 py-3 rounded-lg font-bold text-sm tracking-widest uppercase transition-all duration-300 cursor-pointer"
+            className="px-10 py-3 rounded-lg font-bold text-sm tracking-[0.15em] uppercase transition-all duration-300 cursor-pointer"
             style={{
-              backgroundColor: hoverLobby ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.03)',
-              border: '2px solid rgba(255,255,255,0.15)',
-              color: hoverLobby ? '#ffffff' : 'rgba(255,255,255,0.5)',
-              transform: hoverLobby ? 'scale(1.05)' : 'scale(1)',
+              backgroundColor: hoverLobby ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.02)',
+              border: '2px solid rgba(255,255,255,0.12)',
+              color: hoverLobby ? '#ffffff' : 'rgba(255,255,255,0.4)',
+              transform: hoverLobby ? 'scale(1.04)' : 'scale(1)',
             }}
           >
-            BACK TO LOBBY
+            LOBBY
           </button>
         </div>
       </div>

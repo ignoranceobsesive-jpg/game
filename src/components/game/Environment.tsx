@@ -2,23 +2,35 @@
 
 import { useRef, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
+import {
+  EffectComposer,
+  Bloom,
+  Vignette,
+  ChromaticAberration,
+} from '@react-three/postprocessing';
+import { BlendFunction } from 'postprocessing';
 import * as THREE from 'three';
 import { MAP_SIZE } from '@/game/constants';
 
 // ============================================
-// SKY DOME - gradient sky using custom shader
+// SKY DOME - PUBG-style sunset gradient
+// Deep blue at top, lighter blue mid, orange/pink at horizon
 // ============================================
 function SkyDome() {
-  const uniforms = useMemo(() => ({
-    topColor: { value: new THREE.Color('#87ceeb') },
-    bottomColor: { value: new THREE.Color('#c8e6c9') },
-    offset: { value: 20 },
-    exponent: { value: 0.4 },
-  }), []);
+  const uniforms = useMemo(
+    () => ({
+      topColor: { value: new THREE.Color('#0a1a3a') },
+      midColor: { value: new THREE.Color('#2a5a8a') },
+      horizonColor: { value: new THREE.Color('#ff8844') },
+      offset: { value: 33 },
+      exponent: { value: 0.5 },
+    }),
+    []
+  );
 
   return (
     <mesh>
-      <sphereGeometry args={[MAP_SIZE * 0.8, 32, 32]} />
+      <sphereGeometry args={[MAP_SIZE * 0.9, 32, 32]} />
       <shaderMaterial
         uniforms={uniforms}
         vertexShader={`
@@ -31,13 +43,26 @@ function SkyDome() {
         `}
         fragmentShader={`
           uniform vec3 topColor;
-          uniform vec3 bottomColor;
+          uniform vec3 midColor;
+          uniform vec3 horizonColor;
           uniform float offset;
           uniform float exponent;
           varying vec3 vWorldPosition;
           void main() {
             float h = normalize(vWorldPosition + offset).y;
-            gl_FragColor = vec4(mix(bottomColor, topColor, max(pow(max(h, 0.0), exponent), 0.0)), 1.0);
+            float t = max(h, 0.0);
+            vec3 color;
+            if (t < 0.15) {
+              // Horizon band: warm orange/pink
+              color = mix(horizonColor, midColor, t / 0.15);
+            } else if (t < 0.5) {
+              // Mid sky: transition from mid blue to deeper blue
+              color = mix(midColor, topColor, (t - 0.15) / 0.35);
+            } else {
+              // Top: deep blue/black
+              color = mix(topColor, topColor * 0.5, pow((t - 0.5) / 0.5, exponent));
+            }
+            gl_FragColor = vec4(color, 1.0);
           }
         `}
         side={THREE.BackSide}
@@ -47,17 +72,17 @@ function SkyDome() {
 }
 
 // ============================================
-// SUN - directional light with visual indicator
+// SUN - Low horizon for dramatic sunset shadows
 // ============================================
 function Sun() {
   const lightRef = useRef<THREE.DirectionalLight>(null);
 
-  // Slowly rotate sun for subtle shadow movement
+  // Very slow rotation for subtle shadow movement
   useFrame((state) => {
     if (lightRef.current) {
-      const time = state.clock.elapsedTime * 0.01;
-      lightRef.current.position.x = Math.cos(time) * 100;
-      lightRef.current.position.z = Math.sin(time) * 100;
+      const time = state.clock.elapsedTime * 0.003;
+      lightRef.current.position.x = 100 + Math.cos(time) * 20;
+      lightRef.current.position.z = 50 + Math.sin(time) * 20;
     }
   });
 
@@ -65,27 +90,105 @@ function Sun() {
     <>
       <directionalLight
         ref={lightRef}
-        position={[80, 100, 60]}
-        intensity={1.5}
-        color="#fff5e6"
+        position={[100, 35, 50]}
+        intensity={2.0}
+        color="#ffd699"
         castShadow
-        shadow-mapSize-width={2048}
-        shadow-mapSize-height={2048}
-        shadow-camera-far={300}
-        shadow-camera-left={-120}
-        shadow-camera-right={120}
-        shadow-camera-top={120}
-        shadow-camera-bottom={-120}
-        shadow-bias={-0.001}
+        shadow-mapSize-width={4096}
+        shadow-mapSize-height={4096}
+        shadow-camera-far={400}
+        shadow-camera-left={-150}
+        shadow-camera-right={150}
+        shadow-camera-top={150}
+        shadow-camera-bottom={-150}
+        shadow-bias={-0.0005}
       />
-      {/* Sun visual indicator */}
-      <mesh position={[80, 100, 60]}>
-        <sphereGeometry args={[3, 12, 12]} />
-        <meshBasicMaterial color="#fff5e0" />
+      {/* Sun visual disc - bright glow */}
+      <mesh position={[100, 35, 50]}>
+        <sphereGeometry args={[4, 16, 16]} />
+        <meshBasicMaterial color="#ffdd88" />
       </mesh>
+      {/* Sun halo - softer glow around the disc */}
+      <mesh position={[100, 35, 50]}>
+        <sphereGeometry args={[10, 16, 16]} />
+        <meshBasicMaterial color="#ffaa44" transparent opacity={0.12} />
+      </mesh>
+      {/* Fill light from opposite side for shadow fill */}
+      <directionalLight
+        position={[-60, 40, -30]}
+        intensity={0.25}
+        color="#8ab4d0"
+      />
     </>
   );
 }
+
+// ============================================
+// CLOUDS - Semi-transparent drifting planes at high altitude
+// ============================================
+function Clouds() {
+  const cloudsRef = useRef<THREE.Group>(null);
+
+  const cloudData = useMemo(() => {
+    const data: {
+      position: [number, number, number];
+      scale: [number, number, number];
+      speed: number;
+      opacity: number;
+    }[] = [];
+    for (let i = 0; i < 20; i++) {
+      data.push({
+        position: [
+          (Math.random() - 0.5) * MAP_SIZE * 0.8,
+          65 + Math.random() * 35,
+          (Math.random() - 0.5) * MAP_SIZE * 0.8,
+        ],
+        scale: [
+          20 + Math.random() * 40,
+          0.5 + Math.random() * 0.5,
+          12 + Math.random() * 18,
+        ],
+        speed: 0.3 + Math.random() * 0.8,
+        opacity: 0.12 + Math.random() * 0.18,
+      });
+    }
+    return data;
+  }, []);
+
+  useFrame((_, delta) => {
+    if (!cloudsRef.current) return;
+    cloudsRef.current.children.forEach((child, i) => {
+      const data = cloudData[i];
+      child.position.x += data.speed * delta;
+      // Wrap around when off the map
+      if (child.position.x > MAP_SIZE / 2 + 40) {
+        child.position.x = -MAP_SIZE / 2 - 40;
+      }
+    });
+  });
+
+  return (
+    <group ref={cloudsRef}>
+      {cloudData.map((data, i) => (
+        <mesh key={i} position={data.position} scale={data.scale}>
+          <planeGeometry args={[1, 1]} />
+          <meshBasicMaterial
+            color="#f0e8dd"
+            transparent
+            opacity={data.opacity}
+            side={THREE.DoubleSide}
+            depthWrite={false}
+          />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
+// ============================================
+// CHROMATIC ABERRATION OFFSET - shared constant
+// ============================================
+const chromaticOffset = new THREE.Vector2(0.0005, 0.0005);
 
 // ============================================
 // MAIN ENVIRONMENT COMPONENT
@@ -93,40 +196,45 @@ function Sun() {
 export default function Environment() {
   return (
     <>
-      {/* Sky dome */}
+      {/* Sunset gradient sky dome */}
       <SkyDome />
 
-      {/* Sun with shadows */}
+      {/* Sun with dramatic low-angle shadows */}
       <Sun />
 
-      {/* Ambient light for base illumination */}
-      <ambientLight intensity={0.35} color="#e8e8f0" />
+      {/* Drifting cloud layer */}
+      <Clouds />
 
-      {/* Hemisphere light - sky blue above, ground green below */}
+      {/* Soft blue ambient fill for shadow areas */}
+      <ambientLight intensity={0.3} color="#8899bb" />
+
+      {/* Hemisphere: sky blue above, warm earth below */}
       <hemisphereLight
-        color="#87ceeb"
-        groundColor="#3a5a2a"
-        intensity={0.5}
+        color="#7aabcc"
+        groundColor="#6b5a3e"
+        intensity={0.6}
       />
 
-      {/* Fog for atmosphere and draw distance limiting */}
-      <fog attach="fog" args={['#b0c4de', 80, 280]} />
+      {/* Exponential fog - warm haze for realistic distance fade */}
+      <fogExp2 attach="fog" args={['#c9a876', 0.006]} />
 
-      {/* Secondary fill light from opposite side */}
-      <directionalLight
-        position={[-50, 60, -40]}
-        intensity={0.3}
-        color="#c4d4f0"
-      />
-
-      {/* Subtle ground bounce light */}
-      <pointLight
-        position={[0, 0.5, 0]}
-        intensity={0.1}
-        color="#4a7c3f"
-        distance={50}
-        decay={2}
-      />
+      {/* Post-processing for cinematic look */}
+      <EffectComposer multisampling={0}>
+        <Bloom
+          intensity={0.4}
+          luminanceThreshold={0.8}
+          luminanceSmoothing={0.3}
+        />
+        <Vignette
+          offset={0.3}
+          darkness={0.4}
+          blendFunction={BlendFunction.NORMAL}
+        />
+        <ChromaticAberration
+          offset={chromaticOffset}
+          blendFunction={BlendFunction.NORMAL}
+        />
+      </EffectComposer>
     </>
   );
 }

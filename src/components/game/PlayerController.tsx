@@ -4,6 +4,7 @@ import { useEffect, useRef, useCallback } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useGameStore } from '@/game/store';
+import { getTerrainHeight } from '@/game/terrain';
 import {
   PLAYER_SPEED,
   SPRINT_SPEED,
@@ -287,9 +288,10 @@ export default function PlayerController() {
 
     newY += newVelY * dt;
 
-    // Ground check
-    if (newY <= 0) {
-      newY = 0;
+    // Ground check - use terrain heightmap
+    const groundY = getTerrainHeight(newX, newZ);
+    if (newY <= groundY) {
+      newY = groundY;
       newVelY = 0;
       isGrounded = true;
     }

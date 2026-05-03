@@ -12,6 +12,7 @@ import {
   HALF_MAP,
   SHOTGUN_PELLETS,
 } from '@/game/constants';
+import { getTerrainHeight } from '@/game/terrain';
 import type { BotState, Vector3 } from '@/game/types';
 
 // ============================================
@@ -435,8 +436,9 @@ function processBot(
   }
 
   // === UPDATE BOT STATE ===
+  const terrainY = getTerrainHeight(newX, newZ);
   store.updateBot(bot.id, {
-    position: { x: newX, y: 0, z: newZ },
+    position: { x: newX, y: terrainY, z: newZ },
     rotation: newRotation,
     state: newState,
     targetId: shootTarget?.id || nearestEnemy?.id || null,
