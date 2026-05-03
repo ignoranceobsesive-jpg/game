@@ -1,5 +1,5 @@
 // ============================================
-// TERRAIN GENERATION UTILITIES
+// TERRAIN GENERATION UTILITIES (EXPANDED)
 // ============================================
 // Shared noise functions for terrain heightmap.
 // Used by World.tsx (mesh generation), PlayerController, and BotAI.
@@ -24,12 +24,12 @@ function smoothNoise(x: number, z: number): number {
   return a * (1 - u) * (1 - v) + b * u * (1 - v) + c * (1 - u) * v + d * u * v;
 }
 
-function fbm(x: number, z: number): number {
+function fbm(x: number, z: number, octaves: number = 5): number {
   let value = 0;
   let amplitude = 1;
   let frequency = 1;
   let maxAmplitude = 0;
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < octaves; i++) {
     value += smoothNoise(x * frequency, z * frequency) * amplitude;
     maxAmplitude += amplitude;
     amplitude *= 0.5;
@@ -38,12 +38,40 @@ function fbm(x: number, z: number): number {
   return value / maxAmplitude; // Normalized to [0, 1]
 }
 
-/** Returns the terrain height at world position (x, z). Range: [0, 8] */
+/** Returns the terrain height at world position (x, z). Range: [0, 15] */
 export function getTerrainHeight(x: number, z: number): number {
-  return fbm(x * 0.02, z * 0.02) * 8;
+  // Base rolling hills
+  const base = fbm(x * 0.008, z * 0.008, 5) * 12;
+  
+  // Add medium frequency detail
+  const detail = fbm(x * 0.03, z * 0.03, 3) * 3;
+  
+  // Add some ridges
+  const ridge = Math.abs(fbm(x * 0.015 + 100, z * 0.015 + 100, 3) - 0.5) * 4;
+  
+  // Flatten near center slightly (spawn area)
+  const distFromCenter = Math.sqrt(x * x + z * z);
+  const centerFlatten = Math.max(0, 1 - distFromCenter / 100) * 3;
+  
+  return base + detail + ridge - centerFlatten;
 }
 
-/** Noise function exposed for tree/rock type determination */
+/** Returns terrain steepness at a position (for vehicle speed reduction) */
+export function getTerrainSteepness(x: number, z: number): number {
+  const h = getTerrainHeight(x, z);
+  const hx = getTerrainHeight(x + 1, z);
+  const hz = getTerrainHeight(x, z + 1);
+  const dx = hx - h;
+  const dz = hz - h;
+  return Math.sqrt(dx * dx + dz * dz);
+}
+
+/** Noise function exposed for tree/rock/bush type determination */
 export function terrainNoise(x: number, z: number): number {
   return noise2D(x, z);
+}
+
+/** Check if position is in a water area */
+export function isWaterArea(x: number, z: number): boolean {
+  return getTerrainHeight(x, z) < 1.5;
 }

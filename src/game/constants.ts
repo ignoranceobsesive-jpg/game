@@ -1,8 +1,8 @@
 // ============================================
-// BATTLE ROYALE - GAME CONSTANTS
+// BATTLE ROYALE - GAME CONSTANTS (EXPANDED)
 // ============================================
 
-export const MAP_SIZE = 500;
+export const MAP_SIZE = 1000;
 export const HALF_MAP = MAP_SIZE / 2;
 
 // Player
@@ -25,7 +25,7 @@ export const CAMERA_MIN_ANGLE = -0.5;
 export const CAMERA_MAX_ANGLE = 1.2;
 
 // Zone
-export const ZONE_INITIAL_RADIUS = 240;
+export const ZONE_INITIAL_RADIUS = 480;
 export const ZONE_SHRINK_INTERVAL = 30000; // 30 seconds
 export const ZONE_SHRINK_SPEED = 0.5;
 export const ZONE_DAMAGE = 2; // damage per second outside zone
@@ -48,7 +48,7 @@ export interface WeaponDef {
 
 export const WEAPONS: Record<string, WeaponDef> = {
   pistol: {
-    name: 'Pistol',
+    name: 'P92',
     damage: 18,
     fireRate: 4,
     bulletSpeed: 80,
@@ -61,7 +61,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     rarity: 'common',
   },
   smg: {
-    name: 'SMG',
+    name: 'UMP45',
     damage: 14,
     fireRate: 12,
     bulletSpeed: 70,
@@ -74,7 +74,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     rarity: 'rare',
   },
   ar: {
-    name: 'Assault Rifle',
+    name: 'M416',
     damage: 22,
     fireRate: 8,
     bulletSpeed: 90,
@@ -87,7 +87,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     rarity: 'rare',
   },
   shotgun: {
-    name: 'Shotgun',
+    name: 'S1897',
     damage: 8, // per pellet, 8 pellets
     fireRate: 1.2,
     bulletSpeed: 60,
@@ -100,7 +100,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     rarity: 'epic',
   },
   sniper: {
-    name: 'Sniper Rifle',
+    name: 'AWM',
     damage: 85,
     fireRate: 0.8,
     bulletSpeed: 150,
@@ -112,30 +112,85 @@ export const WEAPONS: Record<string, WeaponDef> = {
     color: '#aa00ff',
     rarity: 'legendary',
   },
+  dmr: {
+    name: 'SKS',
+    damage: 45,
+    fireRate: 3,
+    bulletSpeed: 120,
+    spread: 0.02,
+    range: 100,
+    magSize: 10,
+    reloadTime: 2.5,
+    automatic: false,
+    color: '#cc8800',
+    rarity: 'epic',
+  },
+  lmg: {
+    name: 'M249',
+    damage: 18,
+    fireRate: 10,
+    bulletSpeed: 85,
+    spread: 0.07,
+    range: 60,
+    magSize: 100,
+    reloadTime: 4.0,
+    automatic: true,
+    color: '#44aa44',
+    rarity: 'legendary',
+  },
 };
 
 export const SHOTGUN_PELLETS = 8;
 
+// Grenades
+export const GRENADE_FUSE_TIME = 3.0; // seconds
+export const GRENADE_DAMAGE = 80;
+export const GRENADE_RADIUS = 12;
+export const GRENADE_THROW_FORCE = 25;
+export const MAX_GRENADES = 5;
+
 // Bots
-export const BOT_COUNT = 29;
+export const BOT_COUNT = 49;
 export const BOT_SPEED = 7;
 export const BOT_SHOOT_RANGE = 40;
 export const BOT_ACCURACY = 0.15;
 export const BOT_REACTION_TIME = 500; // ms
 
 // Loot
-export const LOOT_COUNT = 80;
+export const LOOT_COUNT = 200;
 export const LOOT_RESPAWN_TIME = 60000;
 
 // Buildings
-export const BUILDING_COUNT = 25;
+export const BUILDING_COUNT = 55;
 export const BUILDING_MIN_SIZE = 5;
-export const BUILDING_MAX_SIZE = 18;
+export const BUILDING_MAX_SIZE = 20;
 export const BUILDING_MIN_HEIGHT = 3;
-export const BUILDING_MAX_HEIGHT = 12;
+export const BUILDING_MAX_HEIGHT = 15;
 
 // Trees
-export const TREE_COUNT = 80;
+export const TREE_COUNT = 250;
+
+// Bush count
+export const BUSH_COUNT = 120;
+
+// Cover objects (crates, fences, sandbags)
+export const COVER_COUNT = 60;
+
+// Vehicle
+export const VEHICLE_SPEED = 30;
+export const VEHICLE_ACCELERATION = 15;
+export const VEHICLE_HEALTH = 200;
+export const VEHICLE_COUNT = 8;
+
+// Parachute
+export const PARACHUTE_HEIGHT = 200;
+export const PARACHUTE_SPEED = 15;
+export const PARACHUTE_FREEFALL_SPEED = 40;
+
+// Supply drop
+export const SUPPLY_DROP_INTERVAL = 45000; // ms
+export const SUPPLY_DROP_HEIGHT = 200;
+export const SUPPLY_DROP_SPEED = 15;
 
 // Kill Feed
 export const KILL_FEED_DURATION = 4000;
@@ -150,6 +205,11 @@ export const BOT_NAMES = [
   'BloodFang', 'ToxicRain', 'SilentKill', 'RazorEdge',
   'OmegaDoom', 'ChaosRider', 'NinjaStar', 'CobraStrike',
   'HellFire', 'DeathSniper', 'WarlordX', 'GhostBlade',
+  'DragonHeart', 'IronFist', 'StormBreaker', 'NightStalker',
+  'FlameWarden', 'SteelNerve', 'DarkMatter', 'PhoenixRise',
+  'WolfPack', 'ThunderClap', 'ShadowFox', 'BladeRunner',
+  'CrimsonTide', 'SilverBullet', 'GoldEagle', 'BlackOps',
+  'ReconUnit',
 ];
 
 // Rarity colors

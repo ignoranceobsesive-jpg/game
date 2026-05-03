@@ -240,3 +240,134 @@ Stage Summary:
 - Red damage vignette overlay on taking damage
 - Kill confirmation "ELIMINATED" text popup
 - All lint checks pass, dev server compiles successfully
+
+---
+Task ID: 4
+Agent: Sound System Agent
+Task: Create procedural sound effects system
+
+Work Log:
+- Created src/game/sounds.ts with GameSounds class using Web Audio API:
+  - Singleton pattern with lazy AudioContext initialization (requires user gesture)
+  - Master gain node for volume control
+  - playGunshot(weaponType): White noise burst with bandpass filter + frequency sweep, low-freq thump, reverb tail for heavier weapons. 7 weapon profiles (pistol/smg/ar/shotgun/sniper/dmr/lmg) with distinct burst duration, sweep range, reverb length, volume
+  - playFootstep(): Low-frequency sine thump (150-200Hz) with quick 100ms decay
+  - playSprintFootstep(): Lighter, faster thump (180-240Hz) with 80ms decay
+  - playReload(): Two sequential square wave clicks (magazine out + bolt release) at 150ms interval
+  - playHit(): Short high-frequency sine blip (1800→1200Hz, 80ms)
+  - playKill(): Two-tone rising sine chime (800Hz then 1200Hz) for satisfying kill confirmation
+  - playDamage(): Low sawtooth rumble (100→40Hz) with lowpass filter, 250ms
+  - playZoneWarning(): Pulsing sine (200→250→200Hz) with fade in/out over 500ms; includes startZoneWarningLoop/stopZoneWarningLoop for periodic pulses
+  - playGrenadeThrow(): Bandpass noise whoosh with rising pitch (500→2000Hz, 200ms)
+  - playExplosion(): Long noise burst with lowpass sweep (3000→200Hz) + low sine rumble (60→20Hz), 500ms total
+  - playPickup(): Quick ascending sine chime (600→1400Hz, 150ms)
+  - playVehicleEngine(speed): Sawtooth oscillator with lowpass filter, frequency/gain scale with speed; continuous loop with real-time parameter updates; stopVehicleEngine() for cleanup
+  - playParachute(): Looping 2s white noise buffer through bandpass filter (800Hz), fade-in; stopParachute() with fade-out
+  - playSupplyDrop(): Descending sine tone (2000→400Hz) + delayed landing thump (200→40Hz)
+  - stopAll(): Cleans up all ongoing sounds (vehicle, parachute, zone warning)
+  - Exported as: gameSounds = new GameSounds()
+
+- Created src/game/useSoundQueue.ts with useSoundEffects React hook:
+  - Initializes AudioContext on first user click/keydown interaction
+  - Tracks previous state via useRef for change detection (avoids re-renders)
+  - Watches game store and triggers sounds on state changes:
+    - player.isShooting change → playGunshot(weaponType)
+    - player.isReloading change → playReload()
+    - hitMarker timestamp change → playHit() or playKill() based on isKill flag
+    - player.health/shield decrease → playDamage()
+    - player.grenadeCount decrease → playGrenadeThrow()
+    - grenade hasExploded count increase → playExplosion()
+    - loot isPicked count increase → playPickup()
+    - player.isParachuting change → playParachute()/stopParachute()
+    - player.isInVehicle + vehicle speed → playVehicleEngine(speed)/stopVehicleEngine()
+    - zone.isShrinking change → startZoneWarningLoop()/stopZoneWarningLoop()
+    - supplyDrops count increase → playSupplyDrop()
+    - Player movement detection → playFootstep()/playSprintFootstep() with timing intervals (400ms walk, 250ms sprint)
+  - Stops all sounds on gameover/lobby state transitions
+
+Stage Summary:
+- Complete procedural sound effects system using Web Audio API (zero audio files)
+- 14 distinct sound generators covering all game events
+- Weapon-specific gunshot profiles for 7 weapon types
+- React hook integrates with existing Zustand game store for event-driven sound triggers
+- Looped sounds (vehicle engine, parachute, zone warning) with proper start/stop lifecycle
+- All sounds are short (50-500ms) and use AudioContext currentTime for precise scheduling
+
+---
+Task ID: 2
+Agent: World Rewrite Agent
+Task: Rewrite World.tsx with massive visual detail
+
+Work Log:
+- Completely rewrote Terrain component:
+  - Increased segments from 200 to 300 for smoother terrain
+  - Added 7-color gradient palette: deepGreen, darkGreen, lightGreen, yellowGreen, sandy, brown, rockGray
+  - Added moisture-based color variation for more natural appearance
+  - Normalized height to full 0-15 range instead of 0-8
+- Improved Buildings component with type-specific rendering:
+  - Created BUILDING_TYPE_COLORS palette with distinct body/roof/accent colors per type (house, warehouse, tower, compound, shed, store)
+  - Created custom peaked roof geometry (triangular prism) for house-type buildings
+  - Created custom sloped roof geometry for shed-type buildings
+  - Separated buildings by roof type: flatRoof (warehouse, compound, tower, store), peakedRoof (house), slopedRoof (shed)
+  - Added store awning InstancedMesh with red colored material
+  - Added tower balcony InstancedMesh with gray material and floor-level positioning
+  - Windows now scale per building type (warehouse gets wider windows, tower gets taller)
+- Added Bushes component (NEW):
+  - InstancedMesh with sphereGeometry for all bushes from store
+  - Semi-transparent dark green material (opacity 0.75) for hiding
+  - Varied green shades based on terrain noise
+  - Position at correct terrain height, skip underwater
+- Added CoverObjects component (NEW):
+  - Four separate InstancedMesh groups by cover type: crates (box), sandbags (low cylinder), barrels (upright cylinder), walls (thin tall box)
+  - Each type has distinct geometry and material properties
+  - Crates: brown wooden color with varied shade
+  - Sandbags: tan/khaki color with high roughness
+  - Barrels: dark metallic green with metalness
+  - Walls: concrete gray
+  - All positioned at terrain height with rotation
+- Added Vehicles component (NEW):
+  - Three distinct vehicle models with recognizable geometry:
+    - Sedan: Body box + cabin box + windshield plane + 4 wheel cylinders + 2 headlights
+    - Buggy: Lower frame + 4 roll cage vertical bars + top bar + seat + 4 larger off-road wheels
+    - Truck: Long cargo box + cabin + windshield + 6 wheel cylinders
+  - Billboard health bar above each vehicle (always faces camera)
+  - Health bar changes color: green (>50%), yellow (>25%), red (<=25%)
+  - View range culling at 250 units from player
+- Added Grenades component (NEW):
+  - Grenade body: dark sphere with pin/lever
+  - Flashing red fuse light that blinks rapidly as fuse counts down
+  - Point light for dynamic red lighting
+  - GrenadeExplosion sub-component: expanding orange sphere + point light that fades over 600ms
+- Added SupplyDrops component (NEW):
+  - Wooden crate box with cross straps and legendary golden glow
+  - Red cone parachute (semi-transparent) that sways gently
+  - Parachute lines (4 thin cylinders) connecting to crate
+  - Parachute hidden when landed
+  - Red smoke particle effect when landed (pulsing semi-transparent sphere)
+  - Smoke hidden when supply drop is claimed
+- Enhanced LootItems with grenade type:
+  - Small sphere geometry for grenade loot
+  - Pin indicator mesh on top of grenade loot
+  - All existing loot types preserved (weapon, health, shield, ammo)
+- Enhanced Zone component:
+  - Added middle electric layer (3rd cylinder mesh) for more depth
+  - Added middle height electric ring for more detail
+  - Increased lightning points from 8 to 12 when shrinking
+  - Added 3 additional electric streak rings at 25%, 50%, 75% height when shrinking
+  - More dramatic emissive values during shrinking
+  - Used useState for zoneTime instead of useRef for lint compliance
+- Increased GrassPatches count from 500 to 800 with more variety
+- Increased Rocks count from 14 to 20 with wider placement range
+- Maintained all existing components: Water, Bullets, MuzzleFlash, HitEffects
+- Fixed lint error: replaced timeRef.current access during render with useState zoneTime in Zone component
+- All imports updated: added Grenade and SupplyDrop types
+
+Stage Summary:
+- Complete World.tsx rewrite with 16 sub-components (was 11)
+- 5 new components added: Bushes, CoverObjects, Vehicles, Grenades, SupplyDrops
+- Type-specific building rendering with custom peaked/sloped roof geometries
+- 3 vehicle types with distinct models and billboard health bars
+- Grenade system with flashing fuse and expanding explosion
+- Supply drops with parachute, red smoke, and legendary glow
+- Enhanced zone with 12-point lightning, 3 electric streak rings, 3-layer walls
+- All lint checks pass, dev server compiles successfully

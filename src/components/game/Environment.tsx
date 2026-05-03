@@ -13,15 +13,15 @@ import * as THREE from 'three';
 import { MAP_SIZE } from '@/game/constants';
 
 // ============================================
-// SKY DOME - PUBG-style sunset gradient
-// Deep blue at top, lighter blue mid, orange/pink at horizon
+// SKY DOME - PUBG-style dramatic gradient
 // ============================================
 function SkyDome() {
   const uniforms = useMemo(
     () => ({
-      topColor: { value: new THREE.Color('#0a1a3a') },
-      midColor: { value: new THREE.Color('#2a5a8a') },
-      horizonColor: { value: new THREE.Color('#ff8844') },
+      topColor: { value: new THREE.Color('#06101e') },
+      midColor: { value: new THREE.Color('#1a4a7a') },
+      horizonColor: { value: new THREE.Color('#ff7733') },
+      sunColor: { value: new THREE.Color('#ffdd88') },
       offset: { value: 33 },
       exponent: { value: 0.5 },
     }),
@@ -30,14 +30,16 @@ function SkyDome() {
 
   return (
     <mesh>
-      <sphereGeometry args={[MAP_SIZE * 0.9, 32, 32]} />
+      <sphereGeometry args={[MAP_SIZE * 0.9, 48, 48]} />
       <shaderMaterial
         uniforms={uniforms}
         vertexShader={`
           varying vec3 vWorldPosition;
+          varying vec3 vNormal;
           void main() {
             vec4 worldPosition = modelMatrix * vec4(position, 1.0);
             vWorldPosition = worldPosition.xyz;
+            vNormal = normalize(normalMatrix * normal);
             gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
           }
         `}
@@ -45,23 +47,28 @@ function SkyDome() {
           uniform vec3 topColor;
           uniform vec3 midColor;
           uniform vec3 horizonColor;
+          uniform vec3 sunColor;
           uniform float offset;
           uniform float exponent;
           varying vec3 vWorldPosition;
+          varying vec3 vNormal;
           void main() {
             float h = normalize(vWorldPosition + offset).y;
             float t = max(h, 0.0);
             vec3 color;
-            if (t < 0.15) {
-              // Horizon band: warm orange/pink
-              color = mix(horizonColor, midColor, t / 0.15);
-            } else if (t < 0.5) {
-              // Mid sky: transition from mid blue to deeper blue
-              color = mix(midColor, topColor, (t - 0.15) / 0.35);
+            if (t < 0.1) {
+              color = mix(horizonColor, midColor, t / 0.1);
+            } else if (t < 0.35) {
+              color = mix(midColor, topColor, (t - 0.1) / 0.25);
             } else {
-              // Top: deep blue/black
-              color = mix(topColor, topColor * 0.5, pow((t - 0.5) / 0.5, exponent));
+              color = mix(topColor, topColor * 0.4, pow((t - 0.35) / 0.65, exponent));
             }
+            
+            // Sun glow on horizon - warm band
+            float sunAngle = atan(vWorldPosition.x, vWorldPosition.z);
+            float sunGlow = exp(-pow(sunAngle - 0.5, 2.0) * 2.0) * (1.0 - t) * 0.4;
+            color += sunColor * sunGlow;
+            
             gl_FragColor = vec4(color, 1.0);
           }
         `}
@@ -72,17 +79,16 @@ function SkyDome() {
 }
 
 // ============================================
-// SUN - Low horizon for dramatic sunset shadows
+// SUN - Dramatic low-angle sunset
 // ============================================
 function Sun() {
   const lightRef = useRef<THREE.DirectionalLight>(null);
 
-  // Very slow rotation for subtle shadow movement
   useFrame((state) => {
     if (lightRef.current) {
-      const time = state.clock.elapsedTime * 0.003;
-      lightRef.current.position.x = 100 + Math.cos(time) * 20;
-      lightRef.current.position.z = 50 + Math.sin(time) * 20;
+      const time = state.clock.elapsedTime * 0.002;
+      lightRef.current.position.x = 120 + Math.cos(time) * 25;
+      lightRef.current.position.z = 60 + Math.sin(time) * 25;
     }
   });
 
@@ -90,41 +96,46 @@ function Sun() {
     <>
       <directionalLight
         ref={lightRef}
-        position={[100, 35, 50]}
-        intensity={2.0}
+        position={[120, 40, 60]}
+        intensity={2.5}
         color="#ffd699"
         castShadow
         shadow-mapSize-width={4096}
         shadow-mapSize-height={4096}
-        shadow-camera-far={400}
-        shadow-camera-left={-150}
-        shadow-camera-right={150}
-        shadow-camera-top={150}
-        shadow-camera-bottom={-150}
-        shadow-bias={-0.0005}
+        shadow-camera-far={500}
+        shadow-camera-left={-200}
+        shadow-camera-right={200}
+        shadow-camera-top={200}
+        shadow-camera-bottom={-200}
+        shadow-bias={-0.0003}
       />
-      {/* Sun visual disc - bright glow */}
-      <mesh position={[100, 35, 50]}>
-        <sphereGeometry args={[4, 16, 16]} />
-        <meshBasicMaterial color="#ffdd88" />
+      {/* Sun visual disc */}
+      <mesh position={[120, 40, 60]}>
+        <sphereGeometry args={[5, 16, 16]} />
+        <meshBasicMaterial color="#ffee99" />
       </mesh>
-      {/* Sun halo - softer glow around the disc */}
-      <mesh position={[100, 35, 50]}>
-        <sphereGeometry args={[10, 16, 16]} />
-        <meshBasicMaterial color="#ffaa44" transparent opacity={0.12} />
+      {/* Sun halo */}
+      <mesh position={[120, 40, 60]}>
+        <sphereGeometry args={[14, 16, 16]} />
+        <meshBasicMaterial color="#ffaa44" transparent opacity={0.08} />
       </mesh>
-      {/* Fill light from opposite side for shadow fill */}
+      {/* Sun outer glow */}
+      <mesh position={[120, 40, 60]}>
+        <sphereGeometry args={[25, 16, 16]} />
+        <meshBasicMaterial color="#ff8822" transparent opacity={0.03} />
+      </mesh>
+      {/* Fill light */}
       <directionalLight
-        position={[-60, 40, -30]}
-        intensity={0.25}
-        color="#8ab4d0"
+        position={[-80, 50, -40]}
+        intensity={0.3}
+        color="#7aa4cc"
       />
     </>
   );
 }
 
 // ============================================
-// CLOUDS - Semi-transparent drifting planes at high altitude
+// CLOUDS - Multi-layer drifting clouds
 // ============================================
 function Clouds() {
   const cloudsRef = useRef<THREE.Group>(null);
@@ -135,21 +146,42 @@ function Clouds() {
       scale: [number, number, number];
       speed: number;
       opacity: number;
+      color: string;
     }[] = [];
-    for (let i = 0; i < 20; i++) {
+    // Lower cloud layer
+    for (let i = 0; i < 25; i++) {
       data.push({
         position: [
-          (Math.random() - 0.5) * MAP_SIZE * 0.8,
-          65 + Math.random() * 35,
-          (Math.random() - 0.5) * MAP_SIZE * 0.8,
+          (Math.random() - 0.5) * MAP_SIZE * 0.9,
+          70 + Math.random() * 30,
+          (Math.random() - 0.5) * MAP_SIZE * 0.9,
         ],
         scale: [
-          20 + Math.random() * 40,
+          25 + Math.random() * 50,
           0.5 + Math.random() * 0.5,
-          12 + Math.random() * 18,
+          15 + Math.random() * 25,
         ],
         speed: 0.3 + Math.random() * 0.8,
-        opacity: 0.12 + Math.random() * 0.18,
+        opacity: 0.1 + Math.random() * 0.15,
+        color: '#f0e8dd',
+      });
+    }
+    // High wispy layer
+    for (let i = 0; i < 15; i++) {
+      data.push({
+        position: [
+          (Math.random() - 0.5) * MAP_SIZE * 0.9,
+          110 + Math.random() * 40,
+          (Math.random() - 0.5) * MAP_SIZE * 0.9,
+        ],
+        scale: [
+          40 + Math.random() * 60,
+          0.3 + Math.random() * 0.3,
+          20 + Math.random() * 30,
+        ],
+        speed: 0.5 + Math.random() * 1.0,
+        opacity: 0.05 + Math.random() * 0.08,
+        color: '#e8ddd0',
       });
     }
     return data;
@@ -160,9 +192,8 @@ function Clouds() {
     cloudsRef.current.children.forEach((child, i) => {
       const data = cloudData[i];
       child.position.x += data.speed * delta;
-      // Wrap around when off the map
-      if (child.position.x > MAP_SIZE / 2 + 40) {
-        child.position.x = -MAP_SIZE / 2 - 40;
+      if (child.position.x > MAP_SIZE / 2 + 60) {
+        child.position.x = -MAP_SIZE / 2 - 60;
       }
     });
   });
@@ -173,7 +204,7 @@ function Clouds() {
         <mesh key={i} position={data.position} scale={data.scale}>
           <planeGeometry args={[1, 1]} />
           <meshBasicMaterial
-            color="#f0e8dd"
+            color={data.color}
             transparent
             opacity={data.opacity}
             side={THREE.DoubleSide}
@@ -186,9 +217,9 @@ function Clouds() {
 }
 
 // ============================================
-// CHROMATIC ABERRATION OFFSET - shared constant
+// CHROMATIC ABERRATION OFFSET
 // ============================================
-const chromaticOffset = new THREE.Vector2(0.0005, 0.0005);
+const chromaticOffset = new THREE.Vector2(0.0004, 0.0004);
 
 // ============================================
 // MAIN ENVIRONMENT COMPONENT
@@ -196,38 +227,33 @@ const chromaticOffset = new THREE.Vector2(0.0005, 0.0005);
 export default function Environment() {
   return (
     <>
-      {/* Sunset gradient sky dome */}
       <SkyDome />
-
-      {/* Sun with dramatic low-angle shadows */}
       <Sun />
-
-      {/* Drifting cloud layer */}
       <Clouds />
 
-      {/* Soft blue ambient fill for shadow areas */}
-      <ambientLight intensity={0.3} color="#8899bb" />
+      {/* Ambient light - soft blue for shadows */}
+      <ambientLight intensity={0.25} color="#8899bb" />
 
-      {/* Hemisphere: sky blue above, warm earth below */}
+      {/* Hemisphere light - sky/ground */}
       <hemisphereLight
         color="#7aabcc"
         groundColor="#6b5a3e"
-        intensity={0.6}
+        intensity={0.65}
       />
 
-      {/* Exponential fog - warm haze for realistic distance fade */}
-      <fogExp2 attach="fog" args={['#c9a876', 0.006]} />
+      {/* Exponential fog - warm haze */}
+      <fogExp2 attach="fog" args={['#c9a876', 0.004]} />
 
-      {/* Post-processing for cinematic look */}
+      {/* Post-processing */}
       <EffectComposer multisampling={0}>
         <Bloom
-          intensity={0.4}
-          luminanceThreshold={0.8}
+          intensity={0.35}
+          luminanceThreshold={0.85}
           luminanceSmoothing={0.3}
         />
         <Vignette
           offset={0.3}
-          darkness={0.4}
+          darkness={0.45}
           blendFunction={BlendFunction.NORMAL}
         />
         <ChromaticAberration

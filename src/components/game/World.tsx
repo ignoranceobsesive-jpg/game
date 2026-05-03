@@ -6,54 +6,61 @@ import * as THREE from 'three';
 import { useGameStore } from '@/game/store';
 import { MAP_SIZE, RARITY_COLORS, WEAPONS } from '@/game/constants';
 import { getTerrainHeight, terrainNoise } from '@/game/terrain';
-import type { Bullet } from '@/game/types';
+import type { Bullet, Grenade, SupplyDrop } from '@/game/types';
 
 // Re-export for other modules
 export { getTerrainHeight } from '@/game/terrain';
 
+const HALF_MAP = MAP_SIZE / 2;
+
 // ============================================
-// TERRAIN - Height-mapped rolling hills with vertex colors
+// TERRAIN - Smoother height-mapped hills with richer vertex colors
 // ============================================
 function Terrain() {
-  // Generate the heightmap geometry with vertex colors
   const terrainGeometry = useMemo(() => {
-    const segments = 200;
+    const segments = 300;
     const geo = new THREE.PlaneGeometry(MAP_SIZE, MAP_SIZE, segments, segments);
     const pos = geo.attributes.position;
 
-    // Color palette for terrain blending
+    const deepGreen = new THREE.Color('#1e4a12');
     const darkGreen = new THREE.Color('#2d5a1e');
     const lightGreen = new THREE.Color('#5a9e3e');
+    const yellowGreen = new THREE.Color('#7aad4a');
     const sandy = new THREE.Color('#8b7d55');
     const brown = new THREE.Color('#6b5a3e');
+    const rockGray = new THREE.Color('#7a7068');
 
     const colors = new Float32Array(pos.count * 3);
 
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const y = pos.getY(i);
-      // After rotation -PI/2 around X: worldX = x, worldZ = -y
       const worldX = x;
       const worldZ = -y;
       const height = getTerrainHeight(worldX, worldZ);
 
-      // Set Z (which becomes Y after rotation)
       pos.setZ(i, height);
 
-      // Vertex color based on height
-      const t = height / 8; // Normalize 0-1
+      const t = Math.max(0, Math.min(1, height / 15));
       const color = new THREE.Color();
-      if (t < 0.2) {
-        color.copy(darkGreen).lerp(lightGreen, t / 0.2);
-      } else if (t < 0.55) {
-        color.copy(lightGreen).lerp(sandy, (t - 0.2) / 0.35);
+      if (t < 0.08) {
+        color.copy(deepGreen).lerp(darkGreen, t / 0.08);
+      } else if (t < 0.2) {
+        color.copy(darkGreen).lerp(lightGreen, (t - 0.08) / 0.12);
+      } else if (t < 0.4) {
+        color.copy(lightGreen).lerp(yellowGreen, (t - 0.2) / 0.2);
+      } else if (t < 0.6) {
+        color.copy(yellowGreen).lerp(sandy, (t - 0.4) / 0.2);
+      } else if (t < 0.8) {
+        color.copy(sandy).lerp(brown, (t - 0.6) / 0.2);
       } else {
-        color.copy(sandy).lerp(brown, (t - 0.55) / 0.45);
+        color.copy(brown).lerp(rockGray, (t - 0.8) / 0.2);
       }
-      // Add slight random variation for natural look
-      const variation = (terrainNoise(x * 0.5, y * 0.5) - 0.5) * 0.06;
-      color.r = Math.max(0, Math.min(1, color.r + variation));
-      color.g = Math.max(0, Math.min(1, color.g + variation));
+
+      const variation = (terrainNoise(x * 0.7, y * 0.7) - 0.5) * 0.07;
+      const moisture = terrainNoise(x * 0.3 + 500, y * 0.3 + 500);
+      color.r = Math.max(0, Math.min(1, color.r + variation - moisture * 0.02));
+      color.g = Math.max(0, Math.min(1, color.g + variation + moisture * 0.03));
       color.b = Math.max(0, Math.min(1, color.b + variation * 0.5));
 
       colors[i * 3] = color.r;
@@ -69,15 +76,13 @@ function Terrain() {
 
   return (
     <group>
-      {/* Height-mapped terrain */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <primitive object={terrainGeometry} />
         <meshStandardMaterial vertexColors roughness={0.85} metalness={0} />
       </mesh>
 
-      {/* Map boundary ring */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.15, 0]}>
-        <ringGeometry args={[MAP_SIZE / 2 - 1, MAP_SIZE / 2, 64]} />
+        <ringGeometry args={[HALF_MAP - 1, HALF_MAP, 64]} />
         <meshStandardMaterial
           color="#8b4513"
           side={THREE.DoubleSide}
@@ -90,12 +95,11 @@ function Terrain() {
 }
 
 // ============================================
-// WATER - Reflective water plane at low elevation
+// WATER - Animated water with better material
 // ============================================
 function Water() {
   const waterRef = useRef<THREE.Mesh>(null);
 
-  // Subtle wave animation
   useFrame((state) => {
     if (waterRef.current) {
       waterRef.current.position.y = 1.0 + Math.sin(state.clock.elapsedTime * 0.5) * 0.04;
@@ -119,14 +123,14 @@ function Water() {
 }
 
 // ============================================
-// GRASS PATCHES - InstancedMesh for performance
+// GRASS PATCHES - InstancedMesh with more variety
 // ============================================
 function GrassPatches() {
   const meshRef = useRef<THREE.InstancedMesh>(null);
-  const count = 500;
+  const count = 800;
 
   const grassData = useMemo(() => {
-    const data: { x: number; z: number; rotY: number; scaleY: number }[] = [];
+    const data: { x: number; z: number; rotY: number; scaleY: number; scaleXZ: number }[] = [];
     for (let i = 0; i < count; i++) {
       const x = (terrainNoise(i * 7.31, i * 3.17) - 0.5) * MAP_SIZE * 0.9;
       const z = (terrainNoise(i * 11.23, i * 5.89) - 0.5) * MAP_SIZE * 0.9;
@@ -134,7 +138,8 @@ function GrassPatches() {
         x,
         z,
         rotY: terrainNoise(i * 2.71, i * 4.33) * Math.PI * 2,
-        scaleY: 0.7 + terrainNoise(i * 1.91, i * 6.47) * 0.6,
+        scaleY: 0.5 + terrainNoise(i * 1.91, i * 6.47) * 0.8,
+        scaleXZ: 0.8 + terrainNoise(i * 5.11, i * 2.33) * 0.5,
       });
     }
     return data;
@@ -147,20 +152,23 @@ function GrassPatches() {
 
     grassData.forEach((data, i) => {
       const y = getTerrainHeight(data.x, data.z);
-      // Only place grass above water level
       if (y < 1.2) {
-        dummy.position.set(data.x, y + 0.15, data.z);
-      } else {
-        dummy.position.set(data.x, y + 0.15, data.z);
+        dummy.position.set(data.x, y, data.z);
+        dummy.scale.set(0.01, 0.01, 0.01);
+        dummy.updateMatrix();
+        meshRef.current!.setMatrixAt(i, dummy.matrix);
+        meshRef.current!.setColorAt(i, new THREE.Color('#000000'));
+        return;
       }
+      dummy.position.set(data.x, y + 0.15, data.z);
       dummy.rotation.set(0, data.rotY, 0);
-      dummy.scale.set(1, data.scaleY, 1);
+      dummy.scale.set(data.scaleXZ, data.scaleY, data.scaleXZ);
       dummy.updateMatrix();
       meshRef.current!.setMatrixAt(i, dummy.matrix);
 
-      // Vary green shades
-      const g = 0.25 + terrainNoise(i * 3.14, i * 1.62) * 0.25;
-      color.setRGB(g * 0.5, g, g * 0.3);
+      const g = 0.2 + terrainNoise(i * 3.14, i * 1.62) * 0.3;
+      const hueShift = terrainNoise(i * 8.1, i * 2.9) * 0.04;
+      color.setRGB(g * 0.45 + hueShift, g, g * 0.25 + hueShift);
       meshRef.current!.setColorAt(i, color);
     });
 
@@ -177,62 +185,134 @@ function GrassPatches() {
 }
 
 // ============================================
-// BUILDINGS - Multi-story with roofs, windows, doors, foundations
+// BUILDINGS - Type-specific geometry with InstancedMesh
 // ============================================
+
+// Custom triangular prism geometry for peaked roofs
+function createPeakedRoofGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  const hw = 1;
+  const hd = 1;
+  const h = 0.7;
+  const vertices = new Float32Array([
+    -hw, 0, hd, hw, 0, hd, 0, h, hd,
+    -hw, 0, -hd, 0, h, -hd, hw, 0, -hd,
+    -hw, 0, -hd, hw, 0, -hd, hw, 0, hd,
+    -hw, 0, -hd, hw, 0, hd, -hw, 0, hd,
+    -hw, 0, hd, 0, h, hd, 0, h, -hd,
+    -hw, 0, hd, 0, h, -hd, -hw, 0, -hd,
+    hw, 0, hd, 0, h, -hd, 0, h, hd,
+    hw, 0, hd, hw, 0, -hd, 0, h, -hd,
+  ]);
+  geo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Custom sloped roof geometry (shed style - one side higher)
+function createSlopedRoofGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.BufferGeometry();
+  const hw = 1;
+  const hd = 1;
+  const hLow = 0.1;
+  const hHigh = 0.6;
+  const vertices = new Float32Array([
+    -hw, hLow, hd, hw, hHigh, hd, hw, hLow, hd,
+    -hw, hLow, -hd, hw, hLow, -hd, hw, hHigh, -hd,
+    -hw, hLow, -hd, hw, hLow, -hd, hw, hLow, hd,
+    -hw, hLow, -hd, hw, hLow, hd, -hw, hLow, hd,
+    -hw, hLow, hd, -hw, hLow, -hd, hw, hHigh, -hd,
+    -hw, hLow, hd, hw, hHigh, -hd, hw, hHigh, hd,
+    hw, hHigh, hd, hw, hHigh, -hd, hw, hLow, -hd,
+    hw, hHigh, hd, hw, hLow, -hd, hw, hLow, hd,
+    -hw, hLow, hd, hw, hHigh, hd, hw, hLow, hd,
+  ]);
+  geo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Color palettes per building type
+const BUILDING_TYPE_COLORS: Record<string, { body: string[]; roof: string[]; accent: string }> = {
+  house: {
+    body: ['#9e8e7e', '#b8a898', '#a09080', '#c4b49e'],
+    roof: ['#7a3020', '#5a2a1a', '#8a3a28', '#6b2c1c'],
+    accent: '#d4c4a8',
+  },
+  warehouse: {
+    body: ['#6a6a6a', '#707880', '#5a5a5a', '#606868'],
+    roof: ['#4a4a4a', '#3a3a3a', '#505050', '#383838'],
+    accent: '#888888',
+  },
+  tower: {
+    body: ['#808080', '#707880', '#6a6e72', '#8a8a8a'],
+    roof: ['#3a3a3a', '#2a2a2e', '#4a4a4e', '#333338'],
+    accent: '#aaaaaa',
+  },
+  compound: {
+    body: ['#8a7a6a', '#7a6a5a', '#9a8a7a', '#6a5a4a'],
+    roof: ['#5a4a38', '#4a3a2a', '#6a5a48', '#504030'],
+    accent: '#b0a090',
+  },
+  shed: {
+    body: ['#7a6b5a', '#8a7b6a', '#6a5b4a', '#9a8b7a'],
+    roof: ['#5a4a38', '#4a3a28', '#6a5a48', '#503828'],
+    accent: '#a09080',
+  },
+  store: {
+    body: ['#b8a898', '#c4b4a0', '#a89888', '#d0c0b0'],
+    roof: ['#5a5050', '#4a4040', '#6a5a58', '#504848'],
+    accent: '#e0d0c0',
+  },
+};
+
 function Buildings() {
   const buildings = useGameStore((s) => s.buildings);
 
-  // Building body instanced mesh
   const bodyRef = useRef<THREE.InstancedMesh>(null);
   const foundationRef = useRef<THREE.InstancedMesh>(null);
-  const roofRef = useRef<THREE.InstancedMesh>(null);
+  const flatRoofRef = useRef<THREE.InstancedMesh>(null);
+  const peakedRoofRef = useRef<THREE.InstancedMesh>(null);
+  const slopedRoofRef = useRef<THREE.InstancedMesh>(null);
+  const awningRef = useRef<THREE.InstancedMesh>(null);
+  const balconyRef = useRef<THREE.InstancedMesh>(null);
   const windowRef = useRef<THREE.InstancedMesh>(null);
   const windowFrameRef = useRef<THREE.InstancedMesh>(null);
   const doorRef = useRef<THREE.InstancedMesh>(null);
 
-  // Building color palettes
-  const buildingColors = useMemo(
-    () => [
-      '#808080', // concrete gray
-      '#9e8e7e', // beige stucco
-      '#7a5c4a', // brick brown
-      '#6e6e6e', // dark gray
-      '#b8a898', // light beige
-      '#5c4a3a', // dark brick
-      '#8a7a6a', // dusty brown
-      '#707880', // blue-gray metal
-    ],
-    []
-  );
+  const peakedRoofGeo = useMemo(() => createPeakedRoofGeometry(), []);
+  const slopedRoofGeo = useMemo(() => createSlopedRoofGeometry(), []);
 
-  const roofColors = useMemo(
-    () => [
-      '#4a3a2a', // dark brown
-      '#3a3a3a', // dark gray
-      '#5a4a38', // medium brown
-      '#2a2a2e', // near black
-    ],
-    []
-  );
-
-  // Compute building rendering data
   const buildingRenderData = useMemo(() => {
-    return buildings.map((b, idx) => {
+    return buildings.map((b) => {
       const terrainY = getTerrainHeight(b.position.x, b.position.z);
-      const colorIdx = Math.floor(terrainNoise(b.position.x * 0.1, b.position.z * 0.1) * buildingColors.length);
-      const roofColorIdx = Math.floor(terrainNoise(b.position.x * 0.2 + 50, b.position.z * 0.2 + 50) * roofColors.length);
-
-      return {
-        ...b,
-        terrainY,
-        bodyColor: new THREE.Color(buildingColors[colorIdx % buildingColors.length]),
-        roofColor: new THREE.Color(roofColors[roofColorIdx % roofColors.length]),
-        foundationColor: new THREE.Color(buildingColors[colorIdx % buildingColors.length]).multiplyScalar(0.6),
-      };
+      const palette = BUILDING_TYPE_COLORS[b.type] || BUILDING_TYPE_COLORS.house;
+      const colorIdx = Math.abs(Math.floor(terrainNoise(b.position.x * 0.1, b.position.z * 0.1) * palette.body.length));
+      const bodyColor = new THREE.Color(palette.body[colorIdx % palette.body.length]);
+      const roofColor = new THREE.Color(palette.roof[colorIdx % palette.roof.length]);
+      const foundationColor = bodyColor.clone().multiplyScalar(0.6);
+      return { ...b, terrainY, bodyColor, roofColor, foundationColor };
     });
-  }, [buildings, buildingColors, roofColors]);
+  }, [buildings]);
 
-  // Set body + foundation + roof instances
+  // Separate buildings by roof type
+  const { flatRoofBuildings, peakedRoofBuildings, slopedRoofBuildings, storeBuildings, towerBuildings } = useMemo(() => {
+    const flat: typeof buildingRenderData = [];
+    const peaked: typeof buildingRenderData = [];
+    const sloped: typeof buildingRenderData = [];
+    const stores: typeof buildingRenderData = [];
+    const towers: typeof buildingRenderData = [];
+    buildingRenderData.forEach((b) => {
+      if (b.type === 'house') peaked.push(b);
+      else if (b.type === 'shed') sloped.push(b);
+      else flat.push(b);
+      if (b.type === 'store') stores.push(b);
+      if (b.type === 'tower') towers.push(b);
+    });
+    return { flatRoofBuildings: flat, peakedRoofBuildings: peaked, slopedRoofBuildings: sloped, storeBuildings: stores, towerBuildings: towers };
+  }, [buildingRenderData]);
+
+  // Set all instances
   useEffect(() => {
     const dummy = new THREE.Object3D();
 
@@ -242,6 +322,7 @@ function Buildings() {
         const foundationH = 0.6;
         const bodyH = b.height - foundationH;
         dummy.position.set(b.position.x, b.terrainY + foundationH + bodyH / 2, b.position.z);
+        dummy.rotation.set(0, 0, 0);
         dummy.scale.set(b.width, bodyH, b.depth);
         dummy.updateMatrix();
         bodyRef.current!.setMatrixAt(i, dummy.matrix);
@@ -255,6 +336,7 @@ function Buildings() {
     if (foundationRef.current) {
       buildingRenderData.forEach((b, i) => {
         dummy.position.set(b.position.x, b.terrainY + 0.3, b.position.z);
+        dummy.rotation.set(0, 0, 0);
         dummy.scale.set(b.width + 1.2, 0.6, b.depth + 1.2);
         dummy.updateMatrix();
         foundationRef.current!.setMatrixAt(i, dummy.matrix);
@@ -264,71 +346,135 @@ function Buildings() {
       if (foundationRef.current.instanceColor) foundationRef.current.instanceColor.needsUpdate = true;
     }
 
-    // Roofs
-    if (roofRef.current) {
-      buildingRenderData.forEach((b, i) => {
+    // Flat roofs (warehouse, compound, tower, store)
+    if (flatRoofRef.current) {
+      flatRoofBuildings.forEach((b, i) => {
         dummy.position.set(b.position.x, b.terrainY + b.height + 0.15, b.position.z);
-        dummy.scale.set(b.width + 0.6, 0.3, b.depth + 0.6);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(b.width + 0.8, 0.3, b.depth + 0.8);
         dummy.updateMatrix();
-        roofRef.current!.setMatrixAt(i, dummy.matrix);
-        roofRef.current!.setColorAt(i, b.roofColor);
+        flatRoofRef.current!.setMatrixAt(i, dummy.matrix);
+        flatRoofRef.current!.setColorAt(i, b.roofColor);
       });
-      roofRef.current.instanceMatrix.needsUpdate = true;
-      if (roofRef.current.instanceColor) roofRef.current.instanceColor.needsUpdate = true;
+      flatRoofRef.current.instanceMatrix.needsUpdate = true;
+      if (flatRoofRef.current.instanceColor) flatRoofRef.current.instanceColor.needsUpdate = true;
     }
-  }, [buildingRenderData]);
+
+    // Peaked roofs (house)
+    if (peakedRoofRef.current) {
+      peakedRoofBuildings.forEach((b, i) => {
+        dummy.position.set(b.position.x, b.terrainY + b.height, b.position.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(b.width * 0.6, b.depth * 0.55, (b.width + 1.0) * 0.55);
+        dummy.updateMatrix();
+        peakedRoofRef.current!.setMatrixAt(i, dummy.matrix);
+        peakedRoofRef.current!.setColorAt(i, b.roofColor);
+      });
+      peakedRoofRef.current.instanceMatrix.needsUpdate = true;
+      if (peakedRoofRef.current.instanceColor) peakedRoofRef.current.instanceColor.needsUpdate = true;
+    }
+
+    // Sloped roofs (shed)
+    if (slopedRoofRef.current) {
+      slopedRoofBuildings.forEach((b, i) => {
+        dummy.position.set(b.position.x, b.terrainY + b.height, b.position.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(b.width * 0.6, b.depth * 0.55, (b.width + 0.6) * 0.55);
+        dummy.updateMatrix();
+        slopedRoofRef.current!.setMatrixAt(i, dummy.matrix);
+        slopedRoofRef.current!.setColorAt(i, b.roofColor);
+      });
+      slopedRoofRef.current.instanceMatrix.needsUpdate = true;
+      if (slopedRoofRef.current.instanceColor) slopedRoofRef.current.instanceColor.needsUpdate = true;
+    }
+
+    // Store awnings
+    if (awningRef.current) {
+      storeBuildings.forEach((b, i) => {
+        dummy.position.set(b.position.x, b.terrainY + 3.2, b.position.z + b.depth / 2 + 1.2);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(b.width * 0.8, 0.08, 2.0);
+        dummy.updateMatrix();
+        awningRef.current!.setMatrixAt(i, dummy.matrix);
+        awningRef.current!.setColorAt(i, new THREE.Color('#cc3838'));
+      });
+      awningRef.current.instanceMatrix.needsUpdate = true;
+      if (awningRef.current.instanceColor) awningRef.current.instanceColor.needsUpdate = true;
+    }
+
+    // Tower balconies
+    if (balconyRef.current) {
+      let idx = 0;
+      towerBuildings.forEach((b) => {
+        const floors = Math.max(1, Math.floor(b.height / 4));
+        for (let floor = 1; floor < floors; floor++) {
+          if (idx >= 30) break;
+          const y = b.terrainY + 0.6 + floor * 4;
+          dummy.position.set(b.position.x, y, b.position.z + b.depth / 2 + 0.5);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(b.width * 0.9, 0.15, 1.5);
+          dummy.updateMatrix();
+          balconyRef.current!.setMatrixAt(idx, dummy.matrix);
+          balconyRef.current!.setColorAt(idx, new THREE.Color('#606060'));
+          idx++;
+        }
+      });
+      // Hide unused instances
+      for (let i = idx; i < 30; i++) {
+        dummy.position.set(0, -100, 0);
+        dummy.scale.set(0.01, 0.01, 0.01);
+        dummy.updateMatrix();
+        balconyRef.current!.setMatrixAt(i, dummy.matrix);
+      }
+      balconyRef.current.instanceMatrix.needsUpdate = true;
+      if (balconyRef.current.instanceColor) balconyRef.current.instanceColor.needsUpdate = true;
+    }
+  }, [buildingRenderData, flatRoofBuildings, peakedRoofBuildings, slopedRoofBuildings, storeBuildings, towerBuildings]);
 
   // Window + door data
   const windowData = useMemo(() => {
-    const windows: { px: number; py: number; pz: number; rotY: number; isFrame: boolean }[] = [];
+    const windows: { px: number; py: number; pz: number; rotY: number; isFrame: boolean; scaleX: number; scaleY: number }[] = [];
     const doors: { px: number; py: number; pz: number; rotY: number }[] = [];
 
     buildingRenderData.forEach((b) => {
       const floors = Math.max(1, Math.floor(b.height / 3.5));
       const foundationH = 0.6;
+      const winW = b.type === 'warehouse' ? 2.0 : 1.5;
+      const winH = b.type === 'tower' ? 2.0 : 1.5;
 
       for (let floor = 0; floor < floors; floor++) {
         const y = b.terrainY + foundationH + 1.5 + floor * 3.2;
-
-        // Windows per face (2 per face)
         const windowSpacing = b.width * 0.3;
 
-        // Front face (+Z)
         for (let w = -1; w <= 1; w += 2) {
           const wx = b.position.x + w * windowSpacing;
           const wz = b.position.z + b.depth / 2 + 0.02;
-          // Window frame
-          windows.push({ px: wx, py: y, pz: wz, rotY: 0, isFrame: true });
-          // Window pane
-          windows.push({ px: wx, py: y, pz: wz + 0.005, rotY: 0, isFrame: false });
+          windows.push({ px: wx, py: y, pz: wz, rotY: 0, isFrame: true, scaleX: winW, scaleY: winH });
+          windows.push({ px: wx, py: y, pz: wz + 0.005, rotY: 0, isFrame: false, scaleX: winW * 0.75, scaleY: winH * 0.75 });
         }
 
-        // Back face (-Z)
         for (let w = -1; w <= 1; w += 2) {
           const wx = b.position.x + w * windowSpacing;
           const wz = b.position.z - b.depth / 2 - 0.02;
-          windows.push({ px: wx, py: y, pz: wz, rotY: Math.PI, isFrame: true });
-          windows.push({ px: wx, py: y, pz: wz - 0.005, rotY: Math.PI, isFrame: false });
+          windows.push({ px: wx, py: y, pz: wz, rotY: Math.PI, isFrame: true, scaleX: winW, scaleY: winH });
+          windows.push({ px: wx, py: y, pz: wz - 0.005, rotY: Math.PI, isFrame: false, scaleX: winW * 0.75, scaleY: winH * 0.75 });
         }
 
-        // Left face (-X)
         for (let w = -1; w <= 1; w += 2) {
           const wz = b.position.z + w * (b.depth * 0.3);
           const wx = b.position.x - b.width / 2 - 0.02;
-          windows.push({ px: wx, py: y, pz: wz, rotY: Math.PI / 2, isFrame: true });
-          windows.push({ px: wx - 0.005, py: y, pz: wz, rotY: Math.PI / 2, isFrame: false });
+          windows.push({ px: wx, py: y, pz: wz, rotY: Math.PI / 2, isFrame: true, scaleX: winW, scaleY: winH });
+          windows.push({ px: wx - 0.005, py: y, pz: wz, rotY: Math.PI / 2, isFrame: false, scaleX: winW * 0.75, scaleY: winH * 0.75 });
         }
 
-        // Right face (+X)
         for (let w = -1; w <= 1; w += 2) {
           const wz = b.position.z + w * (b.depth * 0.3);
           const wx = b.position.x + b.width / 2 + 0.02;
-          windows.push({ px: wx, py: y, pz: wz, rotY: -Math.PI / 2, isFrame: true });
-          windows.push({ px: wx + 0.005, py: y, pz: wz, rotY: -Math.PI / 2, isFrame: false });
+          windows.push({ px: wx, py: y, pz: wz, rotY: -Math.PI / 2, isFrame: true, scaleX: winW, scaleY: winH });
+          windows.push({ px: wx + 0.005, py: y, pz: wz, rotY: -Math.PI / 2, isFrame: false, scaleX: winW * 0.75, scaleY: winH * 0.75 });
         }
       }
 
-      // Door on front face (ground level)
       doors.push({
         px: b.position.x,
         py: b.terrainY + foundationH + 1.2,
@@ -344,13 +490,12 @@ function Buildings() {
   useEffect(() => {
     const dummy = new THREE.Object3D();
 
-    // Window frames (lighter colored, slightly larger)
     const frames = windowData.windows.filter((w) => w.isFrame);
     if (windowFrameRef.current && frames.length > 0) {
       frames.forEach((w, i) => {
         dummy.position.set(w.px, w.py, w.pz);
         dummy.rotation.set(0, w.rotY, 0);
-        dummy.scale.set(1, 1, 1);
+        dummy.scale.set(w.scaleX, w.scaleY, 1);
         dummy.updateMatrix();
         windowFrameRef.current!.setMatrixAt(i, dummy.matrix);
         windowFrameRef.current!.setColorAt(i, new THREE.Color('#9a9a9a'));
@@ -359,13 +504,12 @@ function Buildings() {
       if (windowFrameRef.current.instanceColor) windowFrameRef.current.instanceColor.needsUpdate = true;
     }
 
-    // Window panes (dark, reflective)
     const panes = windowData.windows.filter((w) => !w.isFrame);
     if (windowRef.current && panes.length > 0) {
       panes.forEach((w, i) => {
         dummy.position.set(w.px, w.py, w.pz);
         dummy.rotation.set(0, w.rotY, 0);
-        dummy.scale.set(1, 1, 1);
+        dummy.scale.set(w.scaleX, w.scaleY, 1);
         dummy.updateMatrix();
         windowRef.current!.setMatrixAt(i, dummy.matrix);
         windowRef.current!.setColorAt(i, new THREE.Color('#1a1a2e'));
@@ -374,7 +518,6 @@ function Buildings() {
       if (windowRef.current.instanceColor) windowRef.current.instanceColor.needsUpdate = true;
     }
 
-    // Doors
     if (doorRef.current && windowData.doors.length > 0) {
       windowData.doors.forEach((d, i) => {
         dummy.position.set(d.px, d.py, d.pz);
@@ -397,47 +540,63 @@ function Buildings() {
 
   return (
     <group>
-      {/* Building foundations */}
       <instancedMesh ref={foundationRef} args={[undefined, undefined, buildings.length]} castShadow receiveShadow>
         <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial roughness={0.9} metalness={0.05} />
       </instancedMesh>
 
-      {/* Building bodies */}
       <instancedMesh ref={bodyRef} args={[undefined, undefined, buildings.length]} castShadow receiveShadow>
         <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial roughness={0.8} metalness={0.1} />
       </instancedMesh>
 
-      {/* Building roofs */}
-      <instancedMesh ref={roofRef} args={[undefined, undefined, buildings.length]} castShadow>
+      {flatRoofBuildings.length > 0 && (
+        <instancedMesh ref={flatRoofRef} args={[undefined, undefined, flatRoofBuildings.length]} castShadow>
+          <boxGeometry args={[1, 1, 1]} />
+          <meshStandardMaterial roughness={0.7} metalness={0.15} />
+        </instancedMesh>
+      )}
+
+      {peakedRoofBuildings.length > 0 && (
+        <instancedMesh ref={peakedRoofRef} args={[undefined, undefined, peakedRoofBuildings.length]} castShadow>
+          <primitive object={peakedRoofGeo} attach="geometry" />
+          <meshStandardMaterial roughness={0.7} metalness={0.1} />
+        </instancedMesh>
+      )}
+
+      {slopedRoofBuildings.length > 0 && (
+        <instancedMesh ref={slopedRoofRef} args={[undefined, undefined, slopedRoofBuildings.length]} castShadow>
+          <primitive object={slopedRoofGeo} attach="geometry" />
+          <meshStandardMaterial roughness={0.75} metalness={0.1} />
+        </instancedMesh>
+      )}
+
+      {storeBuildings.length > 0 && (
+        <instancedMesh ref={awningRef} args={[undefined, undefined, storeBuildings.length]} castShadow>
+          <boxGeometry args={[1, 1, 1]} />
+          <meshStandardMaterial roughness={0.6} metalness={0.1} />
+        </instancedMesh>
+      )}
+
+      <instancedMesh ref={balconyRef} args={[undefined, undefined, 30]} castShadow>
         <boxGeometry args={[1, 1, 1]} />
-        <meshStandardMaterial roughness={0.7} metalness={0.15} />
+        <meshStandardMaterial roughness={0.7} metalness={0.2} />
       </instancedMesh>
 
-      {/* Window frames */}
       {frameCount > 0 && (
         <instancedMesh ref={windowFrameRef} args={[undefined, undefined, frameCount]}>
-          <planeGeometry args={[1.5, 1.5]} />
+          <planeGeometry args={[1, 1]} />
           <meshStandardMaterial roughness={0.7} metalness={0.1} side={THREE.DoubleSide} />
         </instancedMesh>
       )}
 
-      {/* Window panes (dark, slightly emissive) */}
       {paneCount > 0 && (
         <instancedMesh ref={windowRef} args={[undefined, undefined, paneCount]}>
-          <planeGeometry args={[1.1, 1.1]} />
-          <meshStandardMaterial
-            roughness={0.2}
-            metalness={0.6}
-            emissive="#111133"
-            emissiveIntensity={0.2}
-            side={THREE.DoubleSide}
-          />
+          <planeGeometry args={[1, 1]} />
+          <meshStandardMaterial roughness={0.2} metalness={0.6} emissive="#111133" emissiveIntensity={0.2} side={THREE.DoubleSide} />
         </instancedMesh>
       )}
 
-      {/* Doors */}
       {doorCount > 0 && (
         <instancedMesh ref={doorRef} args={[undefined, undefined, doorCount]}>
           <planeGeometry args={[1.6, 2.2]} />
@@ -449,7 +608,7 @@ function Buildings() {
 }
 
 // ============================================
-// TREES - Pine and Deciduous varieties
+// TREES - Pine and Deciduous with more variety
 // ============================================
 function Trees() {
   const trees = useGameStore((s) => s.trees);
@@ -460,15 +619,12 @@ function Trees() {
     <group>
       {trees.map((tree) => {
         const terrainY = getTerrainHeight(tree.position.x, tree.position.z);
-        // Skip trees under water
         if (terrainY < 1.2) return null;
 
-        // Determine tree type: pine or deciduous
         const typeNoise = terrainNoise(tree.position.x * 0.1, tree.position.z * 0.1);
         const isPine = typeNoise > 0.35;
-        // Slight color variation
-        const colorShift = (typeNoise - 0.5) * 0.1;
-        const scale = tree.scale;
+        const colorShift = (typeNoise - 0.5) * 0.12;
+        const scale = tree.scale * (0.8 + terrainNoise(tree.position.x * 0.5, tree.position.z * 0.5) * 0.4);
 
         return (
           <group key={tree.id} position={[tree.position.x, terrainY, tree.position.z]}>
@@ -484,7 +640,6 @@ function Trees() {
   );
 }
 
-/** Pine tree - layered cones */
 function PineTree({ scale, colorShift }: { scale: number; colorShift: number }) {
   const trunkColor = new THREE.Color('#3d2b1f');
   const foliage1 = new THREE.Color().setHSL(0.3 + colorShift, 0.6, 0.18);
@@ -493,23 +648,19 @@ function PineTree({ scale, colorShift }: { scale: number; colorShift: number }) 
 
   return (
     <group>
-      {/* Trunk - tapered cylinder */}
       <mesh position={[0, scale * 2, 0]} castShadow>
-        <cylinderGeometry args={[scale * 0.12, scale * 0.22, scale * 4, 6]} />
+        <cylinderGeometry args={[scale * 0.1, scale * 0.2, scale * 4, 6]} />
         <meshStandardMaterial color={trunkColor} roughness={0.95} />
       </mesh>
-      {/* Lower cone - widest */}
-      <mesh position={[0, scale * 4, 0]} castShadow>
-        <coneGeometry args={[scale * 2.0, scale * 3.0, 7]} />
+      <mesh position={[0, scale * 3.5, 0]} castShadow>
+        <coneGeometry args={[scale * 2.2, scale * 3.5, 7]} />
         <meshStandardMaterial color={foliage1} roughness={0.85} />
       </mesh>
-      {/* Middle cone */}
       <mesh position={[0, scale * 5.5, 0]} castShadow>
-        <coneGeometry args={[scale * 1.5, scale * 2.5, 7]} />
+        <coneGeometry args={[scale * 1.6, scale * 2.8, 7]} />
         <meshStandardMaterial color={foliage2} roughness={0.85} />
       </mesh>
-      {/* Top cone - narrowest */}
-      <mesh position={[0, scale * 6.8, 0]} castShadow>
+      <mesh position={[0, scale * 7.0, 0]} castShadow>
         <coneGeometry args={[scale * 1.0, scale * 2.0, 7]} />
         <meshStandardMaterial color={foliage3} roughness={0.85} />
       </mesh>
@@ -517,7 +668,6 @@ function PineTree({ scale, colorShift }: { scale: number; colorShift: number }) 
   );
 }
 
-/** Deciduous tree - sphere cluster foliage */
 function DeciduousTree({ scale, colorShift }: { scale: number; colorShift: number }) {
   const trunkColor = new THREE.Color('#5c3d1e');
   const foliageMain = new THREE.Color().setHSL(0.28 + colorShift, 0.5, 0.28);
@@ -526,27 +676,22 @@ function DeciduousTree({ scale, colorShift }: { scale: number; colorShift: numbe
 
   return (
     <group>
-      {/* Trunk - tapered cylinder */}
       <mesh position={[0, scale * 2, 0]} castShadow>
         <cylinderGeometry args={[scale * 0.15, scale * 0.25, scale * 4, 6]} />
         <meshStandardMaterial color={trunkColor} roughness={0.9} />
       </mesh>
-      {/* Main foliage sphere */}
       <mesh position={[0, scale * 5, 0]} castShadow>
         <sphereGeometry args={[scale * 2.2, 8, 8]} />
         <meshStandardMaterial color={foliageMain} roughness={0.85} />
       </mesh>
-      {/* Side foliage cluster 1 */}
       <mesh position={[scale * 1.2, scale * 4.5, scale * 0.5]} castShadow>
         <sphereGeometry args={[scale * 1.4, 8, 6]} />
         <meshStandardMaterial color={foliageSide1} roughness={0.85} />
       </mesh>
-      {/* Side foliage cluster 2 */}
       <mesh position={[-scale * 0.8, scale * 4.8, -scale * 0.8]} castShadow>
         <sphereGeometry args={[scale * 1.3, 8, 6]} />
         <meshStandardMaterial color={foliageSide2} roughness={0.85} />
       </mesh>
-      {/* Top foliage */}
       <mesh position={[scale * 0.3, scale * 6.2, scale * 0.2]} castShadow>
         <sphereGeometry args={[scale * 1.0, 7, 6]} />
         <meshStandardMaterial color={foliageSide1} roughness={0.85} />
@@ -556,7 +701,341 @@ function DeciduousTree({ scale, colorShift }: { scale: number; colorShift: numbe
 }
 
 // ============================================
-// ROCKS - Scattered rock formations for cover
+// BUSHES - Semi-transparent sphere clusters for hiding
+// ============================================
+function Bushes() {
+  const bushes = useGameStore((s) => s.bushes);
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+
+  useEffect(() => {
+    if (!meshRef.current || bushes.length === 0) return;
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+
+    bushes.forEach((bush, i) => {
+      const terrainY = getTerrainHeight(bush.position.x, bush.position.z);
+      if (terrainY < 1.5) {
+        dummy.position.set(bush.position.x, -100, bush.position.z);
+        dummy.scale.set(0.01, 0.01, 0.01);
+        dummy.updateMatrix();
+        meshRef.current!.setMatrixAt(i, dummy.matrix);
+        meshRef.current!.setColorAt(i, new THREE.Color('#000000'));
+        return;
+      }
+      const s = bush.scale;
+      dummy.position.set(bush.position.x, terrainY + s * 0.5, bush.position.z);
+      dummy.rotation.set(0, terrainNoise(bush.position.x, bush.position.z) * Math.PI * 2, 0);
+      dummy.scale.set(s * 1.2, s * 0.9, s * 1.2);
+      dummy.updateMatrix();
+      meshRef.current!.setMatrixAt(i, dummy.matrix);
+
+      const g = 0.15 + terrainNoise(bush.position.x * 0.5, bush.position.z * 0.5) * 0.15;
+      color.setRGB(g * 0.5, g, g * 0.25);
+      meshRef.current!.setColorAt(i, color);
+    });
+
+    meshRef.current.instanceMatrix.needsUpdate = true;
+    if (meshRef.current.instanceColor) meshRef.current.instanceColor.needsUpdate = true;
+  }, [bushes]);
+
+  if (bushes.length === 0) return null;
+
+  return (
+    <instancedMesh ref={meshRef} args={[undefined, undefined, bushes.length]} castShadow>
+      <sphereGeometry args={[1, 8, 6]} />
+      <meshStandardMaterial roughness={0.9} metalness={0} transparent opacity={0.75} />
+    </instancedMesh>
+  );
+}
+
+// ============================================
+// COVER OBJECTS - Crates, sandbags, barrels, walls
+// ============================================
+function CoverObjects() {
+  const cover = useGameStore((s) => s.cover);
+  const crateRef = useRef<THREE.InstancedMesh>(null);
+  const sandbagRef = useRef<THREE.InstancedMesh>(null);
+  const barrelRef = useRef<THREE.InstancedMesh>(null);
+  const wallRef = useRef<THREE.InstancedMesh>(null);
+
+  const { crates, sandbags, barrels, walls } = useMemo(() => {
+    const c: typeof cover = [];
+    const s: typeof cover = [];
+    const b: typeof cover = [];
+    const w: typeof cover = [];
+    cover.forEach((obj) => {
+      if (obj.type === 'crate') c.push(obj);
+      else if (obj.type === 'sandbag') s.push(obj);
+      else if (obj.type === 'barrel') b.push(obj);
+      else if (obj.type === 'wall') w.push(obj);
+    });
+    return { crates: c, sandbags: s, barrels: b, walls: w };
+  }, [cover]);
+
+  useEffect(() => {
+    const dummy = new THREE.Object3D();
+    const color = new THREE.Color();
+
+    if (crateRef.current) {
+      crates.forEach((c, i) => {
+        const ty = getTerrainHeight(c.position.x, c.position.z);
+        dummy.position.set(c.position.x, ty + c.scale * 0.6, c.position.z);
+        dummy.rotation.set(0, c.rotation, 0);
+        dummy.scale.set(c.scale * 1.2, c.scale * 1.2, c.scale * 1.2);
+        dummy.updateMatrix();
+        crateRef.current!.setMatrixAt(i, dummy.matrix);
+        const shade = 0.35 + terrainNoise(c.position.x, c.position.z) * 0.15;
+        color.setRGB(shade + 0.1, shade, shade * 0.7);
+        crateRef.current!.setColorAt(i, color);
+      });
+      crateRef.current.instanceMatrix.needsUpdate = true;
+      if (crateRef.current.instanceColor) crateRef.current.instanceColor.needsUpdate = true;
+    }
+
+    if (sandbagRef.current) {
+      sandbags.forEach((s, i) => {
+        const ty = getTerrainHeight(s.position.x, s.position.z);
+        dummy.position.set(s.position.x, ty + s.scale * 0.3, s.position.z);
+        dummy.rotation.set(0, s.rotation, 0);
+        dummy.scale.set(s.scale * 2.0, s.scale * 0.6, s.scale * 1.0);
+        dummy.updateMatrix();
+        sandbagRef.current!.setMatrixAt(i, dummy.matrix);
+        color.setRGB(0.55, 0.48, 0.35);
+        sandbagRef.current!.setColorAt(i, color);
+      });
+      sandbagRef.current.instanceMatrix.needsUpdate = true;
+      if (sandbagRef.current.instanceColor) sandbagRef.current.instanceColor.needsUpdate = true;
+    }
+
+    if (barrelRef.current) {
+      barrels.forEach((b, i) => {
+        const ty = getTerrainHeight(b.position.x, b.position.z);
+        dummy.position.set(b.position.x, ty + b.scale * 0.7, b.position.z);
+        dummy.rotation.set(0, b.rotation, 0);
+        dummy.scale.set(b.scale * 0.5, b.scale * 1.2, b.scale * 0.5);
+        dummy.updateMatrix();
+        barrelRef.current!.setMatrixAt(i, dummy.matrix);
+        color.setRGB(0.3, 0.35, 0.3);
+        barrelRef.current!.setColorAt(i, color);
+      });
+      barrelRef.current.instanceMatrix.needsUpdate = true;
+      if (barrelRef.current.instanceColor) barrelRef.current.instanceColor.needsUpdate = true;
+    }
+
+    if (wallRef.current) {
+      walls.forEach((w, i) => {
+        const ty = getTerrainHeight(w.position.x, w.position.z);
+        dummy.position.set(w.position.x, ty + w.scale * 1.0, w.position.z);
+        dummy.rotation.set(0, w.rotation, 0);
+        dummy.scale.set(w.scale * 3.0, w.scale * 2.0, w.scale * 0.3);
+        dummy.updateMatrix();
+        wallRef.current!.setMatrixAt(i, dummy.matrix);
+        color.setRGB(0.5, 0.48, 0.42);
+        wallRef.current!.setColorAt(i, color);
+      });
+      wallRef.current.instanceMatrix.needsUpdate = true;
+      if (wallRef.current.instanceColor) wallRef.current.instanceColor.needsUpdate = true;
+    }
+  }, [crates, sandbags, barrels, walls]);
+
+  if (cover.length === 0) return null;
+
+  return (
+    <group>
+      {crates.length > 0 && (
+        <instancedMesh ref={crateRef} args={[undefined, undefined, crates.length]} castShadow receiveShadow>
+          <boxGeometry args={[1, 1, 1]} />
+          <meshStandardMaterial roughness={0.85} metalness={0.05} />
+        </instancedMesh>
+      )}
+      {sandbags.length > 0 && (
+        <instancedMesh ref={sandbagRef} args={[undefined, undefined, sandbags.length]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.5, 0.5, 1, 8]} />
+          <meshStandardMaterial roughness={0.95} metalness={0} />
+        </instancedMesh>
+      )}
+      {barrels.length > 0 && (
+        <instancedMesh ref={barrelRef} args={[undefined, undefined, barrels.length]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.5, 0.5, 1, 10]} />
+          <meshStandardMaterial roughness={0.7} metalness={0.3} />
+        </instancedMesh>
+      )}
+      {walls.length > 0 && (
+        <instancedMesh ref={wallRef} args={[undefined, undefined, walls.length]} castShadow receiveShadow>
+          <boxGeometry args={[1, 1, 1]} />
+          <meshStandardMaterial roughness={0.9} metalness={0.05} />
+        </instancedMesh>
+      )}
+    </group>
+  );
+}
+
+// ============================================
+// VEHICLES - Sedan, Buggy, Truck with health bars
+// ============================================
+function VehicleModel({ vehicle }: { vehicle: { id: string; position: { x: number; y: number; z: number }; rotation: number; health: number; type: 'sedan' | 'buggy' | 'truck' } }) {
+  const groupRef = useRef<THREE.Group>(null);
+  const healthBarRef = useRef<THREE.Mesh>(null);
+  const healthBgRef = useRef<THREE.Mesh>(null);
+  const billboardRef = useRef<THREE.Group>(null);
+
+  const terrainY = getTerrainHeight(vehicle.position.x, vehicle.position.z);
+
+  useFrame(({ camera }) => {
+    if (billboardRef.current) {
+      billboardRef.current.quaternion.copy(camera.quaternion);
+    }
+    if (healthBarRef.current) {
+      const hp = Math.max(0, vehicle.health / 200);
+      healthBarRef.current.scale.x = Math.max(0.01, hp * 2);
+      healthBarRef.current.position.x = -(1 - hp) * 1;
+      const mat = healthBarRef.current.material as THREE.MeshStandardMaterial;
+      if (hp > 0.5) mat.color.set('#44cc44');
+      else if (hp > 0.25) mat.color.set('#ccaa22');
+      else mat.color.set('#cc2222');
+    }
+  });
+
+  const vType = vehicle.type;
+
+  return (
+    <group ref={groupRef} position={[vehicle.position.x, terrainY, vehicle.position.z]} rotation={[0, vehicle.rotation, 0]}>
+      {vType === 'sedan' && (
+        <group>
+          {/* Body */}
+          <mesh position={[0, 0.5, 0]} castShadow>
+            <boxGeometry args={[2.0, 0.7, 4.0]} />
+            <meshStandardMaterial color="#4a6a8a" roughness={0.4} metalness={0.5} />
+          </mesh>
+          {/* Cabin */}
+          <mesh position={[0, 1.1, -0.2]} castShadow>
+            <boxGeometry args={[1.8, 0.6, 2.2]} />
+            <meshStandardMaterial color="#3a5a7a" roughness={0.3} metalness={0.4} />
+          </mesh>
+          {/* Windshield */}
+          <mesh position={[0, 1.1, 0.85]} rotation={[0.3, 0, 0]}>
+            <planeGeometry args={[1.7, 0.55]} />
+            <meshStandardMaterial color="#88bbdd" roughness={0.1} metalness={0.8} transparent opacity={0.5} />
+          </mesh>
+          {/* Wheels */}
+          {[[-0.9, 0.3, 1.3], [0.9, 0.3, 1.3], [-0.9, 0.3, -1.3], [0.9, 0.3, -1.3]].map((pos, i) => (
+            <mesh key={i} position={pos as [number, number, number]} rotation={[0, 0, Math.PI / 2]}>
+              <cylinderGeometry args={[0.3, 0.3, 0.2, 8]} />
+              <meshStandardMaterial color="#1a1a1a" roughness={0.9} />
+            </mesh>
+          ))}
+          {/* Headlights */}
+          <mesh position={[-0.6, 0.55, 2.01]}>
+            <circleGeometry args={[0.15, 8]} />
+            <meshStandardMaterial color="#ffeeaa" emissive="#ffeeaa" emissiveIntensity={0.3} />
+          </mesh>
+          <mesh position={[0.6, 0.55, 2.01]}>
+            <circleGeometry args={[0.15, 8]} />
+            <meshStandardMaterial color="#ffeeaa" emissive="#ffeeaa" emissiveIntensity={0.3} />
+          </mesh>
+        </group>
+      )}
+
+      {vType === 'buggy' && (
+        <group>
+          {/* Lower body frame */}
+          <mesh position={[0, 0.45, 0]} castShadow>
+            <boxGeometry args={[1.6, 0.4, 3.0]} />
+            <meshStandardMaterial color="#5a7a4a" roughness={0.6} metalness={0.3} />
+          </mesh>
+          {/* Roll cage - vertical bars */}
+          {[[-0.7, 0, -0.8], [0.7, 0, -0.8], [-0.7, 0, 0.8], [0.7, 0, 0.8]].map((pos, i) => (
+            <mesh key={i} position={[pos[0], 1.0, pos[2]] as [number, number, number]} castShadow>
+              <cylinderGeometry args={[0.04, 0.04, 1.1, 6]} />
+              <meshStandardMaterial color="#444444" roughness={0.5} metalness={0.6} />
+            </mesh>
+          ))}
+          {/* Roll cage - top bars */}
+          <mesh position={[0, 1.5, 0]} castShadow>
+            <boxGeometry args={[1.5, 0.06, 1.7]} />
+            <meshStandardMaterial color="#444444" roughness={0.5} metalness={0.6} />
+          </mesh>
+          {/* Seat */}
+          <mesh position={[0, 0.8, -0.2]}>
+            <boxGeometry args={[0.6, 0.4, 0.5]} />
+            <meshStandardMaterial color="#2a2a2a" roughness={0.8} />
+          </mesh>
+          {/* Wheels (larger off-road) */}
+          {[[-0.85, 0.35, 1.1], [0.85, 0.35, 1.1], [-0.85, 0.35, -1.1], [0.85, 0.35, -1.1]].map((pos, i) => (
+            <mesh key={i} position={pos as [number, number, number]} rotation={[0, 0, Math.PI / 2]}>
+              <cylinderGeometry args={[0.38, 0.38, 0.25, 8]} />
+              <meshStandardMaterial color="#1a1a1a" roughness={0.9} />
+            </mesh>
+          ))}
+        </group>
+      )}
+
+      {vType === 'truck' && (
+        <group>
+          {/* Long body/cargo */}
+          <mesh position={[0, 0.7, -0.5]} castShadow>
+            <boxGeometry args={[2.2, 1.0, 5.0]} />
+            <meshStandardMaterial color="#6a6a5a" roughness={0.7} metalness={0.2} />
+          </mesh>
+          {/* Cabin */}
+          <mesh position={[0, 1.2, 2.2]} castShadow>
+            <boxGeometry args={[2.0, 0.8, 1.8]} />
+            <meshStandardMaterial color="#5a5a4a" roughness={0.5} metalness={0.3} />
+          </mesh>
+          {/* Windshield */}
+          <mesh position={[0, 1.3, 3.05]}>
+            <planeGeometry args={[1.8, 0.6]} />
+            <meshStandardMaterial color="#88bbdd" roughness={0.1} metalness={0.8} transparent opacity={0.5} />
+          </mesh>
+          {/* 6 Wheels */}
+          {[[-1.0, 0.3, 2.5], [1.0, 0.3, 2.5], [-1.0, 0.3, 0.5], [1.0, 0.3, 0.5], [-1.0, 0.3, -1.5], [1.0, 0.3, -1.5]].map((pos, i) => (
+            <mesh key={i} position={pos as [number, number, number]} rotation={[0, 0, Math.PI / 2]}>
+              <cylinderGeometry args={[0.35, 0.35, 0.25, 8]} />
+              <meshStandardMaterial color="#1a1a1a" roughness={0.9} />
+            </mesh>
+          ))}
+        </group>
+      )}
+
+      {/* Health bar billboard */}
+      <group ref={billboardRef} position={[0, 2.5, 0]}>
+        <mesh ref={healthBgRef} position={[0, 0, 0]}>
+          <planeGeometry args={[2.2, 0.2]} />
+          <meshBasicMaterial color="#333333" transparent opacity={0.7} depthWrite={false} />
+        </mesh>
+        <mesh ref={healthBarRef} position={[0, 0, 0.001]}>
+          <planeGeometry args={[2, 0.15]} />
+          <meshBasicMaterial color="#44cc44" transparent opacity={0.9} depthWrite={false} />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+function Vehicles() {
+  const vehicles = useGameStore((s) => s.vehicles);
+  const player = useGameStore((s) => s.player);
+
+  if (vehicles.length === 0) return null;
+
+  const viewRange = 250;
+
+  return (
+    <group>
+      {vehicles.map((vehicle) => {
+        const dx = vehicle.position.x - player.position.x;
+        const dz = vehicle.position.z - player.position.z;
+        const dist = Math.sqrt(dx * dx + dz * dz);
+        if (dist > viewRange) return null;
+
+        return <VehicleModel key={vehicle.id} vehicle={vehicle} />;
+      })}
+    </group>
+  );
+}
+
+// ============================================
+// ROCKS - Scattered rock formations
 // ============================================
 function Rocks() {
   const rockData = useMemo(() => {
@@ -572,18 +1051,17 @@ function Rocks() {
 
     const rockColors = ['#6a6a6a', '#7a7068', '#585850', '#706860', '#5a5a55'];
 
-    for (let i = 0; i < 14; i++) {
-      const x = (terrainNoise(i * 13.7, i * 7.3) - 0.5) * MAP_SIZE * 0.75;
-      const z = (terrainNoise(i * 9.1, i * 11.7) - 0.5) * MAP_SIZE * 0.75;
+    for (let i = 0; i < 20; i++) {
+      const x = (terrainNoise(i * 13.7, i * 7.3) - 0.5) * MAP_SIZE * 0.8;
+      const z = (terrainNoise(i * 9.1, i * 11.7) - 0.5) * MAP_SIZE * 0.8;
       const terrainY = getTerrainHeight(x, z);
 
-      // Skip rocks under water
       if (terrainY < 1.5) continue;
 
       rocks.push({
         x,
         z,
-        scale: 1.5 + terrainNoise(i * 4.7, i * 2.3) * 2.5,
+        scale: 1.5 + terrainNoise(i * 4.7, i * 2.3) * 3.0,
         rotX: terrainNoise(i * 3.1, i * 5.9) * 0.3,
         rotY: terrainNoise(i * 6.3, i * 1.7) * Math.PI * 2,
         rotZ: terrainNoise(i * 2.7, i * 8.1) * 0.3,
@@ -607,11 +1085,7 @@ function Rocks() {
             receiveShadow
           >
             <dodecahedronGeometry args={[1, 1]} />
-            <meshStandardMaterial
-              color={rock.color}
-              roughness={0.85}
-              metalness={0.1}
-            />
+            <meshStandardMaterial color={rock.color} roughness={0.85} metalness={0.1} />
           </mesh>
         );
       })}
@@ -620,7 +1094,264 @@ function Rocks() {
 }
 
 // ============================================
-// LOOT ITEMS
+// GRENADES - Dark sphere with flashing red fuse light
+// ============================================
+function GrenadeComponent({ grenade }: { grenade: Grenade }) {
+  const groupRef = useRef<THREE.Group>(null);
+  const flashRef = useRef<THREE.Mesh>(null);
+  const lightRef = useRef<THREE.PointLight>(null);
+  const explosionRef = useRef<THREE.Group>(null);
+
+  useFrame((_, delta) => {
+    if (!grenade.hasExploded && groupRef.current) {
+      groupRef.current.position.set(grenade.position.x, grenade.position.y, grenade.position.z);
+
+      if (flashRef.current) {
+        const flashIntensity = Math.sin(Date.now() * 0.02) > 0 ? 1 : 0.1;
+        const mat = flashRef.current.material as THREE.MeshStandardMaterial;
+        mat.emissiveIntensity = 2 + flashIntensity * 5;
+        mat.opacity = 0.5 + flashIntensity * 0.5;
+      }
+      if (lightRef.current) {
+        lightRef.current.intensity = Math.sin(Date.now() * 0.02) > 0 ? 2 : 0.3;
+      }
+    }
+  });
+
+  if (grenade.hasExploded) {
+    return <GrenadeExplosion position={grenade.position} />;
+  }
+
+  return (
+    <group ref={groupRef} position={[grenade.position.x, grenade.position.y, grenade.position.z]}>
+      {/* Grenade body */}
+      <mesh castShadow>
+        <sphereGeometry args={[0.15, 8, 8]} />
+        <meshStandardMaterial color="#2a2a2a" roughness={0.7} metalness={0.4} />
+      </mesh>
+      {/* Grenade pin/lever */}
+      <mesh position={[0, 0.18, 0]}>
+        <boxGeometry args={[0.04, 0.1, 0.04]} />
+        <meshStandardMaterial color="#888888" roughness={0.5} metalness={0.8} />
+      </mesh>
+      {/* Flashing red fuse light */}
+      <mesh ref={flashRef} position={[0, 0.12, 0]}>
+        <sphereGeometry args={[0.05, 6, 6]} />
+        <meshStandardMaterial
+          color="#ff0000"
+          emissive="#ff0000"
+          emissiveIntensity={3}
+          transparent
+          opacity={0.8}
+          depthWrite={false}
+        />
+      </mesh>
+      <pointLight ref={lightRef} color="#ff2200" intensity={1} distance={5} decay={2} />
+    </group>
+  );
+}
+
+function GrenadeExplosion({ position }: { position: { x: number; y: number; z: number } }) {
+  const groupRef = useRef<THREE.Group>(null);
+  const sphereRef = useRef<THREE.Mesh>(null);
+  const lightRef = useRef<THREE.PointLight>(null);
+  const startTime = useRef(Date.now());
+  const duration = 600;
+
+  useFrame(() => {
+    const elapsed = Date.now() - startTime.current;
+    const progress = Math.min(1, elapsed / duration);
+    const intensity = Math.max(0, 1 - progress);
+
+    if (sphereRef.current) {
+      const scale = 1 + progress * 11;
+      sphereRef.current.scale.set(scale, scale, scale);
+      const mat = sphereRef.current.material as THREE.MeshStandardMaterial;
+      mat.opacity = intensity * 0.6;
+      mat.emissiveIntensity = intensity * 3;
+    }
+    if (lightRef.current) {
+      lightRef.current.intensity = intensity * 5;
+    }
+  });
+
+  const terrainY = getTerrainHeight(position.x, position.z);
+
+  return (
+    <group ref={groupRef} position={[position.x, Math.max(position.y, terrainY + 0.5), position.z]}>
+      <mesh ref={sphereRef}>
+        <sphereGeometry args={[0.5, 12, 12]} />
+        <meshStandardMaterial
+          color="#ff6600"
+          emissive="#ff4400"
+          emissiveIntensity={3}
+          transparent
+          opacity={0.6}
+          depthWrite={false}
+        />
+      </mesh>
+      <pointLight ref={lightRef} color="#ff6600" intensity={5} distance={15} decay={2} />
+    </group>
+  );
+}
+
+function Grenades() {
+  const grenades = useGameStore((s) => s.grenades);
+
+  if (grenades.length === 0) return null;
+
+  return (
+    <group>
+      {grenades.map((grenade) => (
+        <GrenadeComponent key={grenade.id} grenade={grenade} />
+      ))}
+    </group>
+  );
+}
+
+// ============================================
+// SUPPLY DROPS - Wooden crate descending on parachute
+// ============================================
+function SupplyDropComponent({ drop }: { drop: SupplyDrop }) {
+  const groupRef = useRef<THREE.Group>(null);
+  const crateRef = useRef<THREE.Group>(null);
+  const parachuteRef = useRef<THREE.Mesh>(null);
+  const smokeRef = useRef<THREE.Mesh>(null);
+  const smokeTimeRef = useRef(0);
+
+  useFrame((_, delta) => {
+    if (!groupRef.current) return;
+
+    const currentY = drop.isLanded
+      ? getTerrainHeight(drop.targetPosition.x, drop.targetPosition.z) + 0.5
+      : drop.position.y;
+
+    groupRef.current.position.set(
+      drop.isLanded ? drop.targetPosition.x : drop.position.x,
+      currentY,
+      drop.isLanded ? drop.targetPosition.z : drop.position.z
+    );
+
+    if (crateRef.current) {
+      crateRef.current.rotation.y += delta * 0.3;
+    }
+
+    if (parachuteRef.current) {
+      if (drop.isLanded) {
+        parachuteRef.current.visible = false;
+      } else {
+        parachuteRef.current.visible = true;
+        parachuteRef.current.position.y = 4 + Math.sin(Date.now() * 0.002) * 0.3;
+        parachuteRef.current.rotation.y += delta * 0.5;
+      }
+    }
+
+    // Red smoke when landed
+    if (smokeRef.current) {
+      if (drop.isLanded && !drop.isClaimed) {
+        smokeTimeRef.current += delta;
+        smokeRef.current.visible = true;
+        const smokeScale = 0.5 + Math.sin(smokeTimeRef.current * 2) * 0.2;
+        smokeRef.current.scale.set(smokeScale, smokeScale * 2, smokeScale);
+        smokeRef.current.position.y = 1.5 + smokeTimeRef.current * 0.5 % 3;
+        const mat = smokeRef.current.material as THREE.MeshStandardMaterial;
+        mat.opacity = Math.max(0, 0.4 - (smokeTimeRef.current * 0.05 % 0.4));
+      } else {
+        smokeRef.current.visible = false;
+      }
+    }
+  });
+
+  if (drop.isClaimed) return null;
+
+  return (
+    <group ref={groupRef}>
+      {/* Crate */}
+      <group ref={crateRef}>
+        <mesh castShadow>
+          <boxGeometry args={[1.2, 1.0, 1.2]} />
+          <meshStandardMaterial color="#8a6a3a" roughness={0.8} metalness={0.1} />
+        </mesh>
+        {/* Crate cross straps */}
+        <mesh position={[0, 0, 0.61]}>
+          <planeGeometry args={[0.15, 1.0]} />
+          <meshStandardMaterial color="#555555" roughness={0.6} metalness={0.3} side={THREE.DoubleSide} />
+        </mesh>
+        <mesh position={[0, 0, 0.61]}>
+          <planeGeometry args={[1.0, 0.15]} />
+          <meshStandardMaterial color="#555555" roughness={0.6} metalness={0.3} side={THREE.DoubleSide} />
+        </mesh>
+        {/* Legendary glow */}
+        <mesh>
+          <sphereGeometry args={[0.8, 8, 8]} />
+          <meshStandardMaterial
+            color="#f59e0b"
+            emissive="#f59e0b"
+            emissiveIntensity={0.4}
+            transparent
+            opacity={0.15}
+            depthWrite={false}
+          />
+        </mesh>
+      </group>
+
+      {/* Parachute */}
+      <mesh ref={parachuteRef} position={[0, 4, 0]}>
+        <coneGeometry args={[2.5, 2.0, 12, 1, true]} />
+        <meshStandardMaterial
+          color="#cc3333"
+          roughness={0.7}
+          metalness={0}
+          side={THREE.DoubleSide}
+          transparent
+          opacity={0.85}
+        />
+      </mesh>
+
+      {/* Parachute lines */}
+      {!drop.isLanded && (
+        <>
+          {[[-0.5, 0, -0.5], [0.5, 0, -0.5], [-0.5, 0, 0.5], [0.5, 0, 0.5]].map((anchor, i) => (
+            <mesh key={i} position={[anchor[0] * 0.5, 2, anchor[2] * 0.5]}>
+              <cylinderGeometry args={[0.015, 0.015, 3.5, 4]} />
+              <meshStandardMaterial color="#888888" roughness={0.6} />
+            </mesh>
+          ))}
+        </>
+      )}
+
+      {/* Red smoke when landed */}
+      <mesh ref={smokeRef} position={[0, 2, 0]} visible={false}>
+        <sphereGeometry args={[0.5, 6, 6]} />
+        <meshStandardMaterial
+          color="#ff2222"
+          emissive="#ff0000"
+          emissiveIntensity={0.5}
+          transparent
+          opacity={0.3}
+          depthWrite={false}
+        />
+      </mesh>
+    </group>
+  );
+}
+
+function SupplyDrops() {
+  const supplyDrops = useGameStore((s) => s.supplyDrops);
+
+  if (supplyDrops.length === 0) return null;
+
+  return (
+    <group>
+      {supplyDrops.map((drop) => (
+        <SupplyDropComponent key={drop.id} drop={drop} />
+      ))}
+    </group>
+  );
+}
+
+// ============================================
+// LOOT ITEMS - Including grenade type
 // ============================================
 function LootItems() {
   const loot = useGameStore((s) => s.loot);
@@ -631,7 +1362,6 @@ function LootItems() {
     timeRef.current += delta;
     if (groupRef.current) {
       groupRef.current.children.forEach((child, i) => {
-        // Use child's XZ position to get terrain height for base Y
         const baseY = getTerrainHeight(child.position.x, child.position.z);
         child.position.y = baseY + 0.5 + Math.sin(timeRef.current * 2 + i) * 0.2;
         child.rotation.y = timeRef.current * 1.5 + i;
@@ -680,6 +1410,8 @@ function LootItems() {
                 <boxGeometry args={[0.08, 0.25, 0.08]} />
               ) : item.type === 'shield' ? (
                 <octahedronGeometry args={[0.12, 0]} />
+              ) : item.type === 'grenade' ? (
+                <sphereGeometry args={[0.1, 8, 8]} />
               ) : (
                 <dodecahedronGeometry args={[0.1, 0]} />
               )}
@@ -689,6 +1421,13 @@ function LootItems() {
                 emissiveIntensity={0.8}
               />
             </mesh>
+            {/* Grenade pin indicator */}
+            {item.type === 'grenade' && (
+              <mesh position={[0, 0.55, 0]}>
+                <boxGeometry args={[0.03, 0.08, 0.03]} />
+                <meshStandardMaterial color="#888888" metalness={0.8} roughness={0.3} />
+              </mesh>
+            )}
           </group>
         );
       })}
@@ -697,23 +1436,21 @@ function LootItems() {
 }
 
 // ============================================
-// ZONE (Shrinking safe zone boundary)
+// ZONE (Shrinking safe zone boundary) - More dramatic
 // ============================================
 function Zone() {
   const zone = useGameStore((s) => s.zone);
   const updateZone = useGameStore((s) => s.updateZone);
   const damagePlayer = useGameStore((s) => s.damagePlayer);
-  const bots = useGameStore((s) => s.bots);
   const damageBot = useGameStore((s) => s.damageBot);
-  const player = useGameStore((s) => s.player);
   const meshRef = useRef<THREE.Mesh>(null);
   const zoneDamageTimerRef = useRef(0);
+  const [zoneTime, setZoneTime] = useState(0);
 
-  // Zone shrinking logic
   useFrame((_, delta) => {
     const z = useGameStore.getState().zone;
+    setZoneTime((prev) => prev + delta);
 
-    // Check if it's time to start shrinking
     if (!z.isShrinking && z.nextShrinkTime > 0 && Date.now() >= z.nextShrinkTime) {
       const newPhase = z.phase + 1;
       const shrinkAmount = Math.max(20, z.currentRadius * 0.6);
@@ -724,7 +1461,6 @@ function Zone() {
       });
     }
 
-    // Shrink zone
     if (z.isShrinking) {
       const newRadius = Math.max(20, z.currentRadius - 0.5 * delta * 60);
       if (newRadius <= z.targetRadius) {
@@ -738,7 +1474,6 @@ function Zone() {
       }
     }
 
-    // Apply zone damage every 0.5 seconds
     zoneDamageTimerRef.current += delta;
     if (zoneDamageTimerRef.current >= 0.5) {
       zoneDamageTimerRef.current = 0;
@@ -746,7 +1481,6 @@ function Zone() {
       const currentPlayer = useGameStore.getState().player;
       const currentBots = useGameStore.getState().bots;
 
-      // Check player
       if (currentPlayer.isAlive) {
         const dx = currentPlayer.position.x - currentZone.center.x;
         const dz = currentPlayer.position.z - currentZone.center.z;
@@ -756,7 +1490,6 @@ function Zone() {
         }
       }
 
-      // Check bots
       currentBots.forEach((bot) => {
         if (!bot.isAlive) return;
         const dx = bot.position.x - currentZone.center.x;
@@ -771,109 +1504,142 @@ function Zone() {
 
   const radius = zone.currentRadius;
   const height = 60;
-  const timeRef = useRef(0);
+  const t = zoneTime;
 
-  useFrame((_, delta) => {
-    timeRef.current += delta;
-  });
-
-  // Electric storm wall - like PUBG's blue zone
   return (
     <group>
-      {/* Outer electric storm wall - multiple layers for depth */}
-      <mesh
-        ref={meshRef}
-        position={[zone.center.x, height / 2, zone.center.z]}
-      >
+      {/* Outer electric storm wall */}
+      <mesh ref={meshRef} position={[zone.center.x, height / 2, zone.center.z]}>
         <cylinderGeometry args={[radius, radius, height, 64, 1, true]} />
         <meshStandardMaterial
           color="#1144cc"
           transparent
-          opacity={zone.isShrinking ? 0.18 : 0.08}
+          opacity={zone.isShrinking ? 0.2 : 0.08}
           side={THREE.DoubleSide}
           emissive="#2266ff"
-          emissiveIntensity={zone.isShrinking ? 0.8 : 0.3}
+          emissiveIntensity={zone.isShrinking ? 1.0 : 0.3}
           depthWrite={false}
         />
       </mesh>
 
-      {/* Inner glow layer - brighter, pulsing */}
+      {/* Middle electric layer - pulsing */}
       <mesh position={[zone.center.x, height / 2, zone.center.z]}>
-        <cylinderGeometry args={[radius - 1, radius - 1, height, 64, 1, true]} />
+        <cylinderGeometry args={[radius - 0.5, radius - 0.5, height, 64, 1, true]} />
+        <meshStandardMaterial
+          color="#3366ee"
+          transparent
+          opacity={0.08 + Math.sin(t * 3) * 0.04}
+          side={THREE.DoubleSide}
+          emissive="#3366ff"
+          emissiveIntensity={0.6 + Math.sin(t * 2) * 0.25}
+          depthWrite={false}
+        />
+      </mesh>
+
+      {/* Inner glow layer */}
+      <mesh position={[zone.center.x, height / 2, zone.center.z]}>
+        <cylinderGeometry args={[radius - 1.5, radius - 1.5, height, 64, 1, true]} />
         <meshStandardMaterial
           color="#4488ff"
           transparent
-          opacity={0.06 + Math.sin(timeRef.current * 3) * 0.03}
+          opacity={0.05 + Math.sin(t * 4) * 0.03}
           side={THREE.DoubleSide}
           emissive="#4488ff"
-          emissiveIntensity={0.5 + Math.sin(timeRef.current * 2) * 0.2}
+          emissiveIntensity={0.5 + Math.sin(t * 2.5) * 0.2}
           depthWrite={false}
         />
       </mesh>
 
       {/* Electric edge ring at top */}
       <mesh position={[zone.center.x, height, zone.center.z]}>
-        <torusGeometry args={[radius, 0.8, 8, 64]} />
+        <torusGeometry args={[radius, 1.0, 8, 64]} />
         <meshStandardMaterial
           color="#66aaff"
           transparent
-          opacity={zone.isShrinking ? 0.6 : 0.3}
+          opacity={zone.isShrinking ? 0.7 : 0.3}
           emissive="#4488ff"
-          emissiveIntensity={zone.isShrinking ? 2.0 : 0.8}
+          emissiveIntensity={zone.isShrinking ? 2.5 : 0.8}
           depthWrite={false}
         />
       </mesh>
 
       {/* Electric edge ring at bottom */}
       <mesh position={[zone.center.x, 0.5, zone.center.z]}>
-        <torusGeometry args={[radius, 0.5, 8, 64]} />
+        <torusGeometry args={[radius, 0.6, 8, 64]} />
         <meshStandardMaterial
           color="#66aaff"
           transparent
-          opacity={0.4}
+          opacity={0.5}
           emissive="#4488ff"
-          emissiveIntensity={1.2}
+          emissiveIntensity={1.5}
           depthWrite={false}
         />
       </mesh>
 
-      {/* Zone floor ring indicator - glowing blue line */}
-      <mesh
-        rotation={[-Math.PI / 2, 0, 0]}
-        position={[zone.center.x, 0.15, zone.center.z]}
-      >
+      {/* Middle electric ring */}
+      <mesh position={[zone.center.x, height * 0.5, zone.center.z]}>
+        <torusGeometry args={[radius, 0.4, 8, 64]} />
+        <meshStandardMaterial
+          color="#5599ff"
+          transparent
+          opacity={0.3 + Math.sin(t * 5) * 0.15}
+          emissive="#4488ff"
+          emissiveIntensity={1.0 + Math.sin(t * 3) * 0.5}
+          depthWrite={false}
+        />
+      </mesh>
+
+      {/* Zone floor ring */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[zone.center.x, 0.15, zone.center.z]}>
         <ringGeometry args={[radius - 0.5, radius + 0.5, 64]} />
         <meshStandardMaterial
           color="#4488ff"
           transparent
-          opacity={0.5}
+          opacity={0.6}
           emissive="#4488ff"
-          emissiveIntensity={1.0}
+          emissiveIntensity={1.2}
           side={THREE.DoubleSide}
           depthWrite={false}
         />
       </mesh>
 
-      {/* Lightning bolt flashes on the wall when shrinking */}
+      {/* Electric arc lines on the wall - more dramatic */}
       {zone.isShrinking && (
         <>
-          {Array.from({ length: 8 }).map((_, i) => {
-            const angle = (i / 8) * Math.PI * 2 + timeRef.current * 0.5;
-            const flickerIntensity = Math.sin(timeRef.current * 15 + i * 7) > 0.7 ? 1 : 0;
-            if (flickerIntensity === 0) return null;
+          {Array.from({ length: 12 }).map((_, i) => {
+            const angle = (i / 12) * Math.PI * 2 + t * 0.7;
+            const flicker = Math.sin(t * 18 + i * 5.3) > 0.6 ? 1 : 0;
+            if (flicker === 0) return null;
             return (
               <pointLight
                 key={`lightning-${i}`}
                 position={[
                   zone.center.x + Math.cos(angle) * radius,
-                  Math.random() * height * 0.8 + 5,
+                  (Math.abs(Math.sin(t * 3 + i * 2.7)) * 0.8) * height + 3,
                   zone.center.z + Math.sin(angle) * radius,
                 ]}
                 color="#88bbff"
-                intensity={3}
-                distance={20}
+                intensity={4}
+                distance={25}
                 decay={2}
               />
+            );
+          })}
+          {/* Additional electric streak rings */}
+          {[0.25, 0.5, 0.75].map((hFrac, i) => {
+            const streakOpacity = Math.sin(t * 8 + i * 4) > 0.5 ? 0.4 : 0.1;
+            return (
+              <mesh key={`streak-${i}`} position={[zone.center.x, height * hFrac, zone.center.z]}>
+                <torusGeometry args={[radius, 0.3 + Math.sin(t * 6 + i) * 0.15, 6, 64]} />
+                <meshStandardMaterial
+                  color="#77bbff"
+                  transparent
+                  opacity={streakOpacity}
+                  emissive="#6699ff"
+                  emissiveIntensity={2.0}
+                  depthWrite={false}
+                />
+              </mesh>
             );
           })}
         </>
@@ -883,15 +1649,11 @@ function Zone() {
 }
 
 // ============================================
-// BULLETS
+// BULLETS - Enhanced bullet trails
 // ============================================
 function Bullets() {
   const bullets = useGameStore((s) => s.bullets);
   const updateBullets = useGameStore((s) => s.updateBullets);
-  const damageBot = useGameStore((s) => s.damageBot);
-  const damagePlayer = useGameStore((s) => s.damagePlayer);
-  const groupRef = useRef<THREE.Group>(null);
-  const bulletRefs = useRef<Map<string, THREE.Mesh>>(new Map());
 
   useFrame((_, delta) => {
     const state = useGameStore.getState();
@@ -906,32 +1668,26 @@ function Bullets() {
     for (const bullet of currentBullets) {
       const newLifetime = bullet.lifetime + delta;
 
-      // Check if bullet expired
       if (newLifetime >= bullet.maxLifetime) {
         bulletsChanged = true;
         continue;
       }
 
-      // Move bullet
       const newX = bullet.position.x + bullet.direction.x * bullet.speed * delta;
       const newY = bullet.position.y + bullet.direction.y * bullet.speed * delta;
       const newZ = bullet.position.z + bullet.direction.z * bullet.speed * delta;
 
-      // Check out of bounds
-      const halfMap = MAP_SIZE / 2;
-      if (Math.abs(newX) > halfMap || Math.abs(newZ) > halfMap || newY < -1 || newY > 60) {
+      if (Math.abs(newX) > HALF_MAP || Math.abs(newZ) > HALF_MAP || newY < -1 || newY > 60) {
         bulletsChanged = true;
         continue;
       }
 
-      // Check terrain collision
       const terrainH = getTerrainHeight(newX, newZ);
       if (newY <= terrainH) {
         bulletsChanged = true;
         continue;
       }
 
-      // Check collision with bots (only for player bullets)
       let hit = false;
       if (bullet.ownerId === 'player-0') {
         for (const bot of state.bots) {
@@ -949,7 +1705,6 @@ function Bullets() {
         }
       }
 
-      // Check collision with player (only for bot bullets)
       if (!hit && bullet.ownerId !== 'player-0') {
         const player = state.player;
         if (player.isAlive) {
@@ -982,7 +1737,7 @@ function Bullets() {
   if (bullets.length === 0) return null;
 
   return (
-    <group ref={groupRef}>
+    <group>
       {bullets.map((bullet) => {
         const isPlayerBullet = bullet.ownerId === 'player-0';
         const trailColor = isPlayerBullet ? '#ffcc22' : '#ff3333';
@@ -993,28 +1748,14 @@ function Bullets() {
             key={bullet.id}
             position={[bullet.position.x, bullet.position.y, bullet.position.z]}
           >
-            {/* Bullet core - bright glowing sphere */}
             <mesh>
               <sphereGeometry args={[0.06, 8, 8]} />
-              <meshStandardMaterial
-                color={coreColor}
-                emissive={coreColor}
-                emissiveIntensity={3.0}
-              />
+              <meshStandardMaterial color={coreColor} emissive={coreColor} emissiveIntensity={3.0} />
             </mesh>
-            {/* Outer glow */}
             <mesh>
               <sphereGeometry args={[0.12, 8, 8]} />
-              <meshStandardMaterial
-                color={glowColor}
-                emissive={glowColor}
-                emissiveIntensity={1.5}
-                transparent
-                opacity={0.4}
-                depthWrite={false}
-              />
+              <meshStandardMaterial color={glowColor} emissive={glowColor} emissiveIntensity={1.5} transparent opacity={0.4} depthWrite={false} />
             </mesh>
-            {/* Long bullet trail */}
             <mesh
               rotation={[
                 Math.atan2(bullet.direction.y, Math.sqrt(bullet.direction.x ** 2 + bullet.direction.z ** 2)),
@@ -1023,16 +1764,8 @@ function Bullets() {
               ]}
             >
               <cylinderGeometry args={[0.015, 0.05, 1.2, 6]} />
-              <meshStandardMaterial
-                color={trailColor}
-                emissive={trailColor}
-                emissiveIntensity={2.0}
-                transparent
-                opacity={0.8}
-                depthWrite={false}
-              />
+              <meshStandardMaterial color={trailColor} emissive={trailColor} emissiveIntensity={2.0} transparent opacity={0.8} depthWrite={false} />
             </mesh>
-            {/* Secondary thinner trail for glow effect */}
             <mesh
               rotation={[
                 Math.atan2(bullet.direction.y, Math.sqrt(bullet.direction.x ** 2 + bullet.direction.z ** 2)),
@@ -1041,14 +1774,7 @@ function Bullets() {
               ]}
             >
               <cylinderGeometry args={[0.005, 0.025, 2.0, 4]} />
-              <meshStandardMaterial
-                color={glowColor}
-                emissive={glowColor}
-                emissiveIntensity={1.0}
-                transparent
-                opacity={0.35}
-                depthWrite={false}
-              />
+              <meshStandardMaterial color={glowColor} emissive={glowColor} emissiveIntensity={1.0} transparent opacity={0.35} depthWrite={false} />
             </mesh>
           </group>
         );
@@ -1058,7 +1784,7 @@ function Bullets() {
 }
 
 // ============================================
-// MUZZLE FLASH - Bright flash at weapon tip when shooting
+// MUZZLE FLASH - Bright flash at weapon tip
 // ============================================
 interface MuzzleFlashEntry {
   id: string;
@@ -1077,13 +1803,11 @@ function MuzzleFlash() {
     const now = Date.now();
     const newFlashes: MuzzleFlashEntry[] = [];
 
-    // Check player shooting
     if (state.player.isAlive && state.player.isShooting) {
       if (now - lastPlayerShotTime.current > 50) {
         lastPlayerShotTime.current = now;
         const weaponSlot = state.player.weapons[state.player.activeWeaponIndex];
         const weaponDef = weaponSlot ? WEAPONS[weaponSlot.type] : null;
-        // Muzzle position: slightly in front of the weapon tip
         const muzzleOffsetX = Math.sin(state.player.rotation) * 0.8;
         const muzzleOffsetZ = Math.cos(state.player.rotation) * 0.8;
         newFlashes.push({
@@ -1099,11 +1823,9 @@ function MuzzleFlash() {
       }
     }
 
-    // Check bot shooting
     for (const bot of state.bots) {
       if (!bot.isAlive) continue;
       const lastShot = lastBotShotTimes.current.get(bot.id) || 0;
-      // Detect if bot recently shot (within last 120ms)
       if (now - bot.lastShotTime < 120 && now - lastShot > 50) {
         lastBotShotTimes.current.set(bot.id, now);
         const weaponDef = WEAPONS[bot.weapon];
@@ -1124,12 +1846,10 @@ function MuzzleFlash() {
 
     if (newFlashes.length > 0) {
       setFlashes((prev) => {
-        // Keep only flashes younger than 60ms, add new ones
         const alive = prev.filter((f) => now - f.timestamp < 60);
         return [...alive, ...newFlashes];
       });
     } else {
-      // Clean up expired flashes
       setFlashes((prev) => {
         const alive = prev.filter((f) => now - f.timestamp < 60);
         if (alive.length !== prev.length) return alive;
@@ -1147,7 +1867,6 @@ function MuzzleFlash() {
         const intensity = Math.max(0, 1 - age / 60);
         return (
           <group key={flash.id} position={[flash.position.x, flash.position.y, flash.position.z]}>
-            {/* Bright core flash */}
             <mesh>
               <sphereGeometry args={[0.15 * intensity, 8, 8]} />
               <meshStandardMaterial
@@ -1159,7 +1878,6 @@ function MuzzleFlash() {
                 depthWrite={false}
               />
             </mesh>
-            {/* Orange outer glow */}
             <mesh>
               <sphereGeometry args={[0.3 * intensity, 8, 8]} />
               <meshStandardMaterial
@@ -1171,13 +1889,7 @@ function MuzzleFlash() {
                 depthWrite={false}
               />
             </mesh>
-            {/* Point light for dynamic lighting */}
-            <pointLight
-              color={flash.color}
-              intensity={2.0 * intensity}
-              distance={5}
-              decay={2}
-            />
+            <pointLight color={flash.color} intensity={2.0 * intensity} distance={5} decay={2} />
           </group>
         );
       })}
@@ -1186,7 +1898,7 @@ function MuzzleFlash() {
 }
 
 // ============================================
-// HIT EFFECTS - Red particle burst on impact, death flash
+// HIT EFFECTS - Red particle burst and death flash
 // ============================================
 interface HitEffectEntry {
   id: string;
@@ -1205,16 +1917,12 @@ function HitEffects() {
     const now = Date.now();
     const newEffects: HitEffectEntry[] = [];
 
-    // Check hit marker for impact effects
     if (state.hitMarker && state.hitMarker.timestamp !== lastHitMarkerTime.current) {
       lastHitMarkerTime.current = state.hitMarker.timestamp;
-      // Find the nearest bot that was recently hit (within 200ms) to get impact position
+
       for (const bot of state.bots) {
-        // Check if this bot recently took damage (health < max recently)
-        // Use the most recently damaged bot as impact point
         const isDead = !bot.isAlive;
         if (isDead && !trackedDeadBots.current.has(bot.id)) {
-          // Bot just died - death effect at their position
           trackedDeadBots.current.add(bot.id);
           newEffects.push({
             id: `kill-${bot.id}-${now}`,
@@ -1225,8 +1933,6 @@ function HitEffects() {
         }
       }
 
-      // Add a hit impact effect near the hit bot
-      // Find nearest alive bot that's close to the player's aim direction
       const player = state.player;
       if (player.isAlive) {
         const yaw = state.cameraYaw;
@@ -1242,7 +1948,6 @@ function HitEffects() {
           const dz = bot.position.z - player.position.z;
           const dist = Math.sqrt(dx * dx + dz * dz);
 
-          // Check if bot is roughly in aim direction
           const dot = (dx * aimDirX + dz * aimDirZ) / (dist || 1);
           if (dot > 0.8 && dist < closestDist && dist < 50) {
             closestDist = dist;
@@ -1261,7 +1966,6 @@ function HitEffects() {
       }
     }
 
-    // Also check for any bots that died from other causes (bot vs bot, zone)
     for (const bot of state.bots) {
       if (!bot.isAlive && !trackedDeadBots.current.has(bot.id)) {
         trackedDeadBots.current.add(bot.id);
@@ -1274,8 +1978,7 @@ function HitEffects() {
       }
     }
 
-    // Clean up tracked dead bots that are alive again (game restart)
-    const aliveBotIds = new Set(state.bots.filter(b => b.isAlive).map(b => b.id));
+    const aliveBotIds = new Set(state.bots.filter((b) => b.isAlive).map((b) => b.id));
     for (const id of trackedDeadBots.current) {
       if (aliveBotIds.has(id)) {
         trackedDeadBots.current.delete(id);
@@ -1308,10 +2011,8 @@ function HitEffects() {
         const intensity = Math.max(0, 1 - progress);
 
         if (effect.isKill) {
-          // Death effect: larger red flash + expanding ring
           return (
             <group key={effect.id} position={[effect.position.x, effect.position.y, effect.position.z]}>
-              {/* Red flash core */}
               <mesh>
                 <sphereGeometry args={[0.4 * intensity, 8, 8]} />
                 <meshStandardMaterial
@@ -1323,7 +2024,6 @@ function HitEffects() {
                   depthWrite={false}
                 />
               </mesh>
-              {/* Expanding ring */}
               <mesh rotation={[Math.PI / 2, 0, 0]}>
                 <ringGeometry args={[0.3 * progress, 0.5 * progress + 0.1, 16]} />
                 <meshStandardMaterial
@@ -1336,17 +2036,10 @@ function HitEffects() {
                   depthWrite={false}
                 />
               </mesh>
-              {/* Point light */}
-              <pointLight
-                color="#ff2200"
-                intensity={3.0 * intensity}
-                distance={6}
-                decay={2}
-              />
+              <pointLight color="#ff2200" intensity={3.0 * intensity} distance={6} decay={2} />
             </group>
           );
         } else {
-          // Hit impact effect: small red particle burst
           const particleCount = 5;
           const particles = [];
           for (let i = 0; i < particleCount; i++) {
@@ -1360,7 +2053,6 @@ function HitEffects() {
           }
           return (
             <group key={effect.id} position={[effect.position.x, effect.position.y, effect.position.z]}>
-              {/* Central red flash */}
               <mesh>
                 <sphereGeometry args={[0.2 * intensity, 6, 6]} />
                 <meshStandardMaterial
@@ -1372,7 +2064,6 @@ function HitEffects() {
                   depthWrite={false}
                 />
               </mesh>
-              {/* Particle burst */}
               {particles.map((p, i) => (
                 <mesh key={i} position={[p.x, p.y, p.z]}>
                   <sphereGeometry args={[0.04 * intensity, 4, 4]} />
@@ -1405,7 +2096,12 @@ export default function World() {
       <GrassPatches />
       <Buildings />
       <Trees />
+      <Bushes />
+      <CoverObjects />
+      <Vehicles />
       <Rocks />
+      <Grenades />
+      <SupplyDrops />
       <LootItems />
       <Zone />
       <Bullets />

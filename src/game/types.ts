@@ -1,5 +1,5 @@
 // ============================================
-// BATTLE ROYALE - GAME TYPES
+// BATTLE ROYALE - GAME TYPES (EXPANDED)
 // ============================================
 
 export type GameState = 'lobby' | 'dropping' | 'playing' | 'spectating' | 'gameover';
@@ -29,6 +29,14 @@ export interface PlayerState {
   reloadTimer: number;
   lastShotTime: number;
   currentAmmo: number[];
+  grenadeCount: number;
+  isInVehicle: boolean;
+  vehicleId: string | null;
+  // Parachute
+  isParachuting: boolean;
+  parachuteDeployed: boolean;
+  // ADS
+  isAiming: boolean;
 }
 
 export interface WeaponSlot {
@@ -67,9 +75,18 @@ export interface Bullet {
   maxLifetime: number;
 }
 
+export interface Grenade {
+  id: string;
+  position: Vector3;
+  velocity: Vector3;
+  ownerId: string;
+  fuseTime: number;
+  hasExploded: boolean;
+}
+
 export interface LootItem {
   id: string;
-  type: 'weapon' | 'health' | 'shield' | 'ammo';
+  type: 'weapon' | 'health' | 'shield' | 'ammo' | 'grenade';
   subType: string;
   position: Vector3;
   isPicked: boolean;
@@ -83,12 +100,47 @@ export interface Building {
   depth: number;
   height: number;
   color: string;
+  type: 'house' | 'warehouse' | 'tower' | 'compound' | 'shed' | 'store';
 }
 
 export interface TreeObj {
   id: string;
   position: Vector3;
   scale: number;
+}
+
+export interface BushObj {
+  id: string;
+  position: Vector3;
+  scale: number;
+}
+
+export interface CoverObj {
+  id: string;
+  position: Vector3;
+  type: 'crate' | 'sandbag' | 'barrel' | 'wall';
+  rotation: number;
+  scale: number;
+}
+
+export interface VehicleState {
+  id: string;
+  position: Vector3;
+  rotation: number;
+  health: number;
+  isOccupied: boolean;
+  driverId: string | null;
+  speed: number;
+  type: 'sedan' | 'buggy' | 'truck';
+}
+
+export interface SupplyDrop {
+  id: string;
+  position: Vector3;
+  targetPosition: Vector3;
+  isLanded: boolean;
+  loot: LootItem[];
+  isClaimed: boolean;
 }
 
 export interface ZoneState {
